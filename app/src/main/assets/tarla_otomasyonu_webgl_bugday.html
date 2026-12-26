@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>4x4 Buğday Tarlası Drone Otomasyonu</title>
+<style>
+  :root {
+    --panel: rgba(24, 34, 26, 0.78);
+    --panel-border: rgba(255, 245, 214, 0.18);
+    --text: #f7f4eb;
+    --muted: #c9d1c2;
+    --gold: #f5b82e;
+    --green: #4fb865;
+    --sky: #46b8ff;
+    --warn: #e98a3c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(180deg, #6db6e8 0%, #b8e0f5 48%, #f3ecd4 100%);
+    touch-action: none;
+  }
+  #scene {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none; cursor: grab;
+  }
+  #scene:active { cursor: grabbing; }
+
+  .hud-hidden .hud { display: none !important; }
+  .hud { position: fixed; left: 0; right: 0; z-index: 10; pointer-events: none; padding: 12px; }
+  .hud-top { top: env(safe-area-inset-top, 0px); display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .stat {
+    pointer-events: auto;
+    min-width: 96px;
+    padding: 8px 14px;
+    border-radius: 16px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text);
+    box-shadow: 0 8px 24px rgba(10, 20, 12, 0.22);
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .stat .label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .stat .value { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat.harvest .value { color: var(--gold); }
+  .stat.cycle .value { color: #8ce09b; }
+  .stat.pos .value { color: #7ed0ff; }
+
+  .hud-bottom {
+    bottom: env(safe-area-inset-bottom, 0px);
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .log-bar {
+    pointer-events: auto;
+    max-width: 560px; width: 100%;
+    padding: 8px 14px;
+    border-radius: 14px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--text);
+    font-size: 13px;
+    text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .controls {
+    pointer-events: auto;
+    display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+    max-width: 560px; width: 100%;
+  }
+  button {
+    appearance: none; border: 1px solid var(--panel-border);
+    border-radius: 16px; min-height: 48px; padding: 10px 18px;
+    font-size: 14px; font-weight: 700; color: var(--text);
+    background: var(--panel);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 6px 18px rgba(10, 20, 12, 0.25);
+    cursor: pointer; transition: transform 0.12s ease, background 0.15s ease;
+  }
+  button:active { transform: scale(0.96); }
+  button.primary { background: linear-gradient(135deg, #2d8f47, #48b861); border-color: rgba(255,255,255,0.28); }
+  button.primary.running { background: linear-gradient(135deg, #c96d24, #e99a3c); }
+  button.secondary { background: rgba(34, 48, 38, 0.86); }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="hud hud-top">
+  <div class="stat harvest"><span class="label">Hasat</span><span class="value" id="v-harvest">0</span></div>
+  <div class="stat cycle"><span class="label">Tur</span><span class="value" id="v-cycle">0</span></div>
+  <div class="stat pos"><span class="label">Konum</span><span class="value" id="v-pos">(0,0)</span></div>
+</div>
+
+<div class="hud hud-bottom">
+  <div class="log-bar" id="v-log">Hazır. Kareye dokunarak olgun buğday yapabilirsiniz.</div>
+  <div class="controls">
+    <button id="b-toggle" class="primary">Başlat</button>
+    <button id="b-step" class="secondary">Tek Adım</button>
+    <button id="b-reset" class="secondary">Sıfırla</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const isAndroidHost = new URLSearchParams(location.search).get('host') === 'android';
+  if (isAndroidHost) document.body.classList.add('hud-hidden');
+
+  // --- Shared Simulation State (4x4 Farm: x West->East 0..3, y South->North 0..3) ---
+  const GRID = 4;
+  const TILE_SIZE = 1.6;
+  const TILE_GAP = 0.14;
+  const STEP_SPAN = TILE_SIZE + TILE_GAP;
+  const HALF_OFFSET = ((GRID - 1) * STEP_SPAN) / 2;
+
+  function gridToWorld(gx, gy) {
+    // x: 0 (West) -> 3 (East) mapped to -X -> +X
+    // y: 0 (South) -> 3 (North) mapped to +Z -> -Z
+    return { x: gx * STEP_SPAN - HALF_OFFSET, z: HALF_OFFSET - gy * STEP_SPAN };
+  }
+
+  const state = {
+    tiles: [], // 16 entries indexed gy*4 + gx -> { gx, gy, tilled, stage, bounce }
+    droneX: 0,
+    droneY: 0,
+    worldPos: { x: 0, y: 1.55, z: 0 },
+    targetWorld: { x: 0, z: 0 },
+    vel: { x: 0, z: 0 },
+    dip: 0, // 0..1 downward dip on action
+    beamAlpha: 0,
+    beamColor: [0.27, 0.72, 1.0],
+    harvest: 0,
+    cycle: 0,
+    running: false,
+    speed: 1, // 1, 2, 3
+    stepTimer: 0,
+    rotorAngle: 0,
+    time: 0,
+    log: 'Hazır. Kareye dokunarak olgun buğday yapabilirsiniz.',
+    engine: 'webgl',
+    perf: 'fast', // 'fast' | 'balanced' | 'crisp'
+    particles: [],
+    actionPulse: 0
+  };
+
+  function getPerfCfg() {
+    if (state.perf === 'crisp') return { dpr: 1.25, fps: 60, shadows: true };
+    if (state.perf === 'balanced') return { dpr: 1.0, fps: 45, shadows: false };
+    return { dpr: 0.72, fps: 30, shadows: false };
+  }
+  let applyPerfFn = () => {};
+
+  function initTiles() {
+    state.tiles = [];
+    for (let gy = 0; gy < GRID; gy++) {
+      for (let gx = 0; gx < GRID; gx++) {
+        // Seed a picturesque starting farm so the scene looks alive immediately
+        const tilled = (gx + gy) % 2 === 0 || (gx === 1 && gy === 0);
+        const stage = tilled ? ((gx === 0 && gy === 0) ? 3 : ((gx * 2 + gy) % 4)) : 0;
+        state.tiles.push({ gx, gy, tilled, stage, bounce: 0, swaySeed: gx * 1.7 + gy * 2.9 });
+      }
+    }
+    state.droneX = 0;
+    state.droneY = 0;
+    const p = gridToWorld(0, 0);
+    state.worldPos = { x: p.x, y: 1.65, z: p.z };
+    state.targetWorld = { x: p.x, z: p.z };
+    state.vel = { x: 0, z: 0 };
+    state.dip = 0;
+    state.beamAlpha = 0;
+    state.harvest = 0;
+    state.cycle = 0;
+    state.stepTimer = 0;
+    state.particles = [];
+    state.log = 'Tarla hazır. Drone (0,0) noktasında.';
+    emitUI();
+  }
+
+  function tileAt(gx, gy) {
+    return state.tiles[gy * GRID + gx];
+  }
+
+  function spawnParticles(wx, wy, wz, color, count) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 0.6 + Math.random() * 1.6;
+      state.particles.push({
+        x: wx + (Math.random() - 0.5) * 0.45,
+        y: wy + Math.random() * 0.2,
+        z: wz + (Math.random() - 0.5) * 0.45,
+        vx: Math.cos(a) * sp,
+        vy: 1.4 + Math.random() * 1.9,
+        vz: Math.sin(a) * sp,
+        life: 0.75 + Math.random() * 0.35,
+        maxLife: 1.0,
+        size: 0.08 + Math.random() * 0.06,
+        color
+      });
+    }
+  }
+
+  function setTileRipe(gx, gy) {
+    if (gx < 0 || gx >= GRID || gy < 0 || gy >= GRID) return;
+    const t = tileAt(gx, gy);
+    t.tilled = true;
+    t.stage = 3;
+    t.bounce = 1.0;
+    const w = gridToWorld(gx, gy);
+    spawnParticles(w.x, 0.7, w.z, [0.98, 0.80, 0.20], 14);
+    state.log = `(${gx},${gy}) sürüldü ve olgun buğday yapıldı (3/3).`;
+    emitUI();
+  }
+
+  function performStep() {
+    const t = tileAt(state.droneX, state.droneY);
+    const w = gridToWorld(t.gx, t.gy);
+    let actionMsg = '';
+
+    if (!t.tilled) {
+      t.tilled = true;
+      t.stage = 0;
+      t.bounce = 0.9;
+      state.dip = 1.0;
+      state.beamAlpha = 1.0;
+      state.beamColor = [0.66, 0.44, 0.25];
+      spawnParticles(w.x, 0.35, w.z, [0.46, 0.29, 0.16], 10);
+      actionMsg = `(${t.gx},${t.gy}) sürüldü`;
+    } else if (t.stage === 3) {
+      state.harvest += 1;
+      t.stage = 0;
+      t.bounce = 1.0;
+      state.dip = 1.0;
+      state.beamAlpha = 1.0;
+      state.beamColor = [0.98, 0.76, 0.18];
+      spawnParticles(w.x, 0.72, w.z, [0.98, 0.78, 0.20], 18);
+      actionMsg = `(${t.gx},${t.gy}) hasat! +1 (Toplam ${state.harvest})`;
+    } else {
+      t.stage += 1;
+      t.bounce = 0.75;
+      state.dip = 0.85;
+      state.beamAlpha = 0.9;
+      state.beamColor = [0.27, 0.72, 1.0];
+      spawnParticles(w.x, 0.55, w.z, [0.36, 0.82, 0.42], 10);
+      actionMsg = `(${t.gx},${t.gy}) büyütüldü (${t.stage}/3)`;
+    }
+
+    // Natural ambient growth on occasional other tilled tiles
+    const candidates = state.tiles.filter(o => o.tilled && o.stage < 3 && !(o.gx === t.gx && o.gy === t.gy));
+    let ambientCount = 0;
+    for (const c of candidates) {
+      if (Math.random() < 0.22 && ambientCount < 2) {
+        c.stage += 1;
+        c.bounce = 0.45;
+        ambientCount++;
+      }
+    }
+
+    // "The Farmer Was Replaced" loop: move East, wrap North at row end
+    let nx = state.droneX + 1;
+    let ny = state.droneY;
+    let newCycle = false;
+    if (nx >= GRID) {
+      nx = 0;
+      ny += 1;
+      if (ny >= GRID) {
+        ny = 0;
+        state.cycle += 1;
+        newCycle = true;
+      }
+    }
+    state.droneX = nx;
+    state.droneY = ny;
+    state.targetWorld = gridToWorld(nx, ny);
+
+    state.log = newCycle
+      ? `${actionMsg} • Tur ${state.cycle} tamamlandı → (${nx},${ny})`
+      : `${actionMsg} → (${nx},${ny})`;
+    emitUI();
+  }
+
+  // --- Camera Orbit / Pinch / Tap State ---
+  const cam = {
+    yaw: 0.68,
+    pitch: 0.68,
+    dist: 11.4,
+    minPitch: 0.28,
+    maxPitch: 1.32,
+    minDist: 6.2,
+    maxDist: 19.0
+  };
+  function resetCamera() {
+    cam.yaw = 0.68;
+    cam.pitch = 0.68;
+    cam.dist = 11.4;
+  }
+
+  const canvas = document.getElementById('scene');
+  const pointers = new Map();
+  let lastPinchDist = 0;
+  let tapCandidate = null;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      tapCandidate = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, t: performance.now() };
+    } else {
+      tapCandidate = null;
+      const pts = [...pointers.values()];
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (tapCandidate && tapCandidate.id === e.pointerId) {
+      if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > 8) {
+        tapCandidate.moved = true;
+      }
+    }
+
+    if (pointers.size === 1) {
+      cam.yaw -= dx * 0.0075;
+      cam.pitch = Math.max(cam.minPitch, Math.min(cam.maxPitch, cam.pitch + dy * 0.0068));
+    } else if (pointers.size >= 2) {
+      const pts = [...pointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist > 0) {
+        cam.dist = Math.max(cam.minDist, Math.min(cam.maxDist, cam.dist * (lastPinchDist / Math.max(d, 1))));
+      }
+      lastPinchDist = d;
+    }
+  });
+
+  function onPointerFinish(e) {
+    if (tapCandidate && tapCandidate.id === e.pointerId && !tapCandidate.moved && performance.now() - tapCandidate.t < 420) {
+      pickTile(e.clientX, e.clientY);
+    }
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinchDist = 0;
+    if (pointers.size === 0) tapCandidate = null;
+  }
+  canvas.addEventListener('pointerup', onPointerFinish);
+  canvas.addEventListener('pointercancel', onPointerFinish);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    cam.dist = Math.max(cam.minDist, Math.min(cam.maxDist, cam.dist + e.deltaY * 0.008));
+  }, { passive: false });
+
+  function getCameraPos() {
+    const cx = Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist;
+    const cy = Math.sin(cam.pitch) * cam.dist + 0.3;
+    const cz = Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist;
+    return [cx, cy, cz];
+  }
+
+  // --- Ray-plane pick (works identically in both Three.js and WebGL fallback) ---
+  let pickTileFn = (sx, sy) => {
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((sx - rect.left) / rect.width) * 2 - 1;
+    const ny = -((sy - rect.top) / rect.height) * 2 + 1;
+    const aspect = rect.width / Math.max(rect.height, 1);
+    const fov = 45 * Math.PI / 180;
+    const eye = getCameraPos();
+    const target = [0, 0.25, 0];
+    const fwd = norm3(sub3(target, eye));
+    const right = norm3(cross3(fwd, [0, 1, 0]));
+    const up = cross3(right, fwd);
+    const t = Math.tan(fov / 2);
+    const dir = norm3(add3(add3(fwd, scale3(right, nx * aspect * t)), scale3(up, ny * t)));
+    if (Math.abs(dir[1]) < 1e-4) return;
+    // Intersect top surface of tiles y = 0.22
+    const k = (0.22 - eye[1]) / dir[1];
+    if (k <= 0) return;
+    const hx = eye[0] + dir[0] * k;
+    const hz = eye[2] + dir[2] * k;
+    let best = null, bestD = 1e9;
+    for (const tile of state.tiles) {
+      const w = gridToWorld(tile.gx, tile.gy);
+      const dx = Math.abs(hx - w.x), dz = Math.abs(hz - w.z);
+      if (dx <= TILE_SIZE * 0.56 && dz <= TILE_SIZE * 0.56) {
+        const d = dx * dx + dz * dz;
+        if (d < bestD) { bestD = d; best = tile; }
+      }
+    }
+    if (best) setTileRipe(best.gx, best.gy);
+  };
+  function pickTile(x, y) { pickTileFn(x, y); }
+
+  // --- UI Sync ---
+  const elHarvest = document.getElementById('v-harvest');
+  const elCycle = document.getElementById('v-cycle');
+  const elPos = document.getElementById('v-pos');
+  const elLog = document.getElementById('v-log');
+  const elToggle = document.getElementById('b-toggle');
+
+  function emitUI() {
+    elHarvest.textContent = String(state.harvest);
+    elCycle.textContent = String(state.cycle);
+    elPos.textContent = `(${state.droneX},${state.droneY})`;
+    elLog.textContent = state.log;
+    elToggle.textContent = state.running ? 'Durdur' : 'Başlat';
+    elToggle.classList.toggle('running', state.running);
+    if (window.AndroidBridge && typeof window.AndroidBridge.onState === 'function') {
+      try {
+        window.AndroidBridge.onState(JSON.stringify({
+          harvest: state.harvest,
+          cycle: state.cycle,
+          x: state.droneX,
+          y: state.droneY,
+          running: state.running,
+          speed: state.speed,
+          log: state.log,
+          engine: state.engine
+        }));
+      } catch (_) {}
+    }
+  }
+
+  function toggleRun() {
+    state.running = !state.running;
+    if (state.running) state.stepTimer = 0.05;
+    state.log = state.running ? 'Otomasyon başlatıldı.' : 'Otomasyon duraklatıldı.';
+    emitUI();
+  }
+  function stepOnce() {
+    state.running = false;
+    performStep();
+  }
+  function resetSim() {
+    state.running = false;
+    initTiles();
+  }
+  function setSpeed(s) {
+    state.speed = Math.max(1, Math.min(3, s));
+    emitUI();
+  }
+  function setPerf(mode) {
+    if (mode !== 'fast' && mode !== 'balanced' && mode !== 'crisp') return;
+    state.perf = mode;
+    applyPerfFn();
+    emitUI();
+  }
+
+  elToggle.addEventListener('click', toggleRun);
+  document.getElementById('b-step').addEventListener('click', stepOnce);
+  document.getElementById('b-reset').addEventListener('click', resetSim);
+
+  window.TarlaSim = {
+    toggle: toggleRun,
+    step: stepOnce,
+    reset: resetSim,
+    setSpeed,
+    setPerf,
+    resetCamera,
+    getState: () => ({
+      harvest: state.harvest, cycle: state.cycle, x: state.droneX, y: state.droneY,
+      running: state.running, speed: state.speed, perf: state.perf, log: state.log, engine: state.engine
+    })
+  };
+
+  // --- Common Vector/Matrix Math ---
+  function add3(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+  function sub3(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+  function scale3(a, s) { return [a[0]*s, a[1]*s, a[2]*s]; }
+  function dot3(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+  function cross3(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+  function norm3(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
+
+  function mat4Identity() {
+    return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  }
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c*4+r] = a[0*4+r]*b[c*4+0] + a[1*4+r]*b[c*4+1] + a[2*4+r]*b[c*4+2] + a[3*4+r]*b[c*4+3];
+      }
+    }
+    return o;
+  }
+  function mat4Perspective(fovRad, aspect, near, far) {
+    const f = 1 / Math.tan(fovRad / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0
+    ]);
+  }
+  function mat4LookAt(eye, target, up) {
+    const z = norm3(sub3(eye, target));
+    const x = norm3(cross3(up, z));
+    const y = cross3(z, x);
+    return new Float32Array([
+      x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+      -dot3(x,eye),-dot3(y,eye),-dot3(z,eye),1
+    ]);
+  }
+  function mat4TRS(tx, ty, tz, rx, ry, rz, sx, sy, sz) {
+    const cx=Math.cos(rx), sxr=Math.sin(rx), cy=Math.cos(ry), syr=Math.sin(ry), cz=Math.cos(rz), szr=Math.sin(rz);
+    const m = mat4Identity();
+    // Y * X * Z
+    m[0] = (cy*cz + syr*sxr*szr) * sx;
+    m[1] = (cx*szr) * sx;
+    m[2] = (-syr*cz + cy*sxr*szr) * sx;
+    m[4] = (-cy*szr + syr*sxr*cz) * sy;
+    m[5] = (cx*cz) * sy;
+    m[6] = (syr*szr + cy*sxr*cz) * sy;
+    m[8] = (syr*cx) * sz;
+    m[9] = (-sxr) * sz;
+    m[10] = (cy*cx) * sz;
+    m[12] = tx; m[13] = ty; m[14] = tz;
+    return m;
+  }
+
+  // --- Shared Simulation Step Update ---
+  function updateSimulation(dt) {
+    state.time += dt;
+    state.rotorAngle += dt * (state.running ? 34 : 20);
+
+    if (state.running) {
+      state.stepTimer -= dt;
+      const interval = state.speed === 1 ? 1.15 : (state.speed === 2 ? 0.65 : 0.36);
+      if (state.stepTimer <= 0) {
+        performStep();
+        state.stepTimer = interval;
+      }
+    }
+
+    // Smooth drone movement & tilt
+    const prevX = state.worldPos.x;
+    const prevZ = state.worldPos.z;
+    const follow = Math.min(1, dt * (5.2 + state.speed * 1.4));
+    state.worldPos.x += (state.targetWorld.x - state.worldPos.x) * follow;
+    state.worldPos.z += (state.targetWorld.z - state.worldPos.z) * follow;
+    state.vel.x = (state.worldPos.x - prevX) / Math.max(dt, 0.001);
+    state.vel.z = (state.worldPos.z - prevZ) / Math.max(dt, 0.001);
+
+    state.dip = Math.max(0, state.dip - dt * 2.4);
+    state.beamAlpha = Math.max(0, state.beamAlpha - dt * 2.6);
+    const hover = Math.sin(state.time * 3.4) * 0.075;
+    state.worldPos.y = 1.62 + hover - Math.sin(state.dip * Math.PI) * 0.56;
+
+    for (const t of state.tiles) {
+      if (t.bounce > 0) t.bounce = Math.max(0, t.bounce - dt * 2.8);
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { state.particles.splice(i, 1); continue; }
+      p.vy -= 5.4 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < 0.2) { p.y = 0.2; p.vy *= -0.28; }
+    }
+  }
+
+  // --- Renderer A: Genuine Three.js WebGL (when CDN available) ---
+  function startThreeRenderer() {
+    state.engine = 'threejs';
+    const THREE = window.THREE;
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, getPerfCfg().dpr));
+    renderer.shadowMap.enabled = getPerfCfg().shadows;
+    renderer.shadowMap.type = THREE.BasicShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xd9ebf2, 0.024);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 80);
+
+    // Warm sunlit lighting
+    scene.add(new THREE.HemisphereLight(0xcceeff, 0x5c6e46, 0.85));
+    const sun = new THREE.DirectionalLight(0xfff1cf, 1.8);
+    sun.position.set(8, 14, 7);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 36;
+    const d = 7;
+    sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight(0xa0d2ff, 0.45);
+    fill.position.set(-7, 6, -6);
+    scene.add(fill);
+
+    // Diorama wooden & earth base platform
+    const baseSize = GRID * STEP_SPAN + 1.05;
+    const baseGeo = new THREE.BoxGeometry(baseSize, 0.55, baseSize);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.9 });
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    baseMesh.position.y = -0.46;
+    baseMesh.receiveShadow = true;
+    scene.add(baseMesh);
+
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x6f553b, roughness: 0.82 });
+    const rimMesh = new THREE.Mesh(new THREE.BoxGeometry(baseSize + 0.18, 0.12, baseSize + 0.18), rimMat);
+    rimMesh.position.y = -0.16;
+    rimMesh.receiveShadow = true;
+    scene.add(rimMesh);
+
+    // Compass markers (North = -Z gold cone, East = +X cyan marker)
+    const northMarker = new THREE.Mesh(
+      new THREE.ConeGeometry(0.18, 0.36, 4),
+      new THREE.MeshStandardMaterial({ color: 0xf5b82e, emissive: 0x4a2f00, roughness: 0.4 })
+    );
+    northMarker.rotation.x = -Math.PI / 2;
+    northMarker.position.set(0, -0.04, -baseSize / 2 - 0.16);
+    scene.add(northMarker);
+
+    const grassTopMat = new THREE.MeshStandardMaterial({ color: 0x56a84c, roughness: 0.85 });
+    const soilTopMat = new THREE.MeshStandardMaterial({ color: 0x6c482c, roughness: 0.95 });
+    const earthSideMat = new THREE.MeshStandardMaterial({ color: 0x5d432f, roughness: 0.95 });
+    const furrowMat = new THREE.MeshStandardMaterial({ color: 0x51331d, roughness: 0.96 });
+    const stalkGreenMat = new THREE.MeshStandardMaterial({ color: 0x4f9f3e, roughness: 0.72 });
+    const stalkMidMat = new THREE.MeshStandardMaterial({ color: 0x89ba3b, roughness: 0.7 });
+    const stalkGoldMat = new THREE.MeshStandardMaterial({ color: 0xc9a336, roughness: 0.65 });
+    const headGoldMat = new THREE.MeshStandardMaterial({ color: 0xf6c536, roughness: 0.5, emissive: 0x2b1d00 });
+
+    const tileViews = [];
+    const tilePickMeshes = [];
+    const blockGeo = new THREE.BoxGeometry(TILE_SIZE, 0.38, TILE_SIZE);
+    const furrowGeo = new THREE.BoxGeometry(TILE_SIZE * 0.86, 0.06, 0.14);
+    const stalkGeo = new THREE.CylinderGeometry(0.022, 0.032, 1, 6);
+    const headGeo = new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.055, 0.19, 4, 7) : new THREE.CylinderGeometry(0.055, 0.045, 0.25, 7);
+
+    const offsets = [
+      [-0.44,-0.44],[0,-0.46],[0.44,-0.42],
+      [-0.46,0.02],[0.02,0.04],[0.42,-0.02],
+      [-0.42,0.44],[-0.02,0.46],[0.45,0.43]
+    ];
+
+    for (const t of state.tiles) {
+      const w = gridToWorld(t.gx, t.gy);
+      const group = new THREE.Group();
+      group.position.set(w.x, 0, w.z);
+      scene.add(group);
+
+      const block = new THREE.Mesh(blockGeo, [earthSideMat, earthSideMat, grassTopMat, earthSideMat, earthSideMat, earthSideMat]);
+      block.position.y = 0.02;
+      block.receiveShadow = true;
+      block.castShadow = true;
+      block.userData = { gx: t.gx, gy: t.gy };
+      group.add(block);
+      tilePickMeshes.push(block);
+
+      const furrows = new THREE.Group();
+      for (let i = -2; i <= 2; i++) {
+        const f = new THREE.Mesh(furrowGeo, furrowMat);
+        f.position.set(0, 0.22, i * 0.26);
+        f.receiveShadow = true;
+        furrows.add(f);
+      }
+      group.add(furrows);
+
+      const cropGroup = new THREE.Group();
+      cropGroup.position.y = 0.21;
+      group.add(cropGroup);
+
+      const stalks = [];
+      for (let i = 0; i < offsets.length; i++) {
+        const sg = new THREE.Group();
+        sg.position.set(offsets[i][0], 0, offsets[i][1]);
+        const stem = new THREE.Mesh(stalkGeo, stalkGreenMat);
+        stem.position.y = 0.5;
+        stem.castShadow = true;
+        sg.add(stem);
+        const head = new THREE.Mesh(headGeo, headGoldMat);
+        head.position.y = 0.98;
+        head.castShadow = true;
+        sg.add(head);
+        cropGroup.add(sg);
+        stalks.push({ sg, stem, head, hJitter: 0.88 + (i % 3) * 0.1 });
+      }
+
+      tileViews.push({ tile: t, group, block, furrows, cropGroup, stalks });
+    }
+
+    // Target tile glow ring
+    const ringGeo = new THREE.RingGeometry(TILE_SIZE * 0.44, TILE_SIZE * 0.52, 4);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x46c8ff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.rotation.z = Math.PI / 4;
+    ring.position.y = 0.245;
+    scene.add(ring);
+
+    // Quadcopter Drone
+    const drone = new THREE.Group();
+    scene.add(drone);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.28, metalness: 0.22 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a343d, roughness: 0.45, metalness: 0.4 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0x35b8ff, emissive: 0x1680d4, emissiveIntensity: 0.9, roughness: 0.12 });
+    const guardMat = new THREE.MeshStandardMaterial({ color: 0x3c4b57, roughness: 0.4, metalness: 0.35 });
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1f262b, roughness: 0.3, transparent: true, opacity: 0.86 });
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.56), bodyMat);
+    chassis.castShadow = true;
+    drone.add(chassis);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.09, 0.42), bodyMat);
+    canopy.position.set(0, 0.11, -0.02);
+    drone.add(canopy);
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.44), darkMat);
+    belly.position.y = -0.1;
+    drone.add(belly);
+
+    // Glowing blue front visor
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.085, 0.1), visorMat);
+    visor.position.set(0, 0.01, -0.27);
+    drone.add(visor);
+
+    // Landing skids
+    for (const sx of [-0.21, 0.21]) {
+      const skid = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.58), darkMat);
+      skid.position.set(sx, -0.25, 0);
+      drone.add(skid);
+      for (const sz of [-0.15, 0.15]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.17, 0.03), darkMat);
+        leg.position.set(sx * 0.92, -0.16, sz);
+        drone.add(leg);
+      }
+    }
+
+    // X-arms, motor pods, guard rings, spinning blades
+    const rotors = [];
+    const armGeo = new THREE.BoxGeometry(0.86, 0.045, 0.065);
+    const arm1 = new THREE.Mesh(armGeo, darkMat); arm1.rotation.y = Math.PI / 4; arm1.castShadow = true; drone.add(arm1);
+    const arm2 = new THREE.Mesh(armGeo, darkMat); arm2.rotation.y = -Math.PI / 4; arm2.castShadow = true; drone.add(arm2);
+
+    const motorCoords = [[0.41, 0.41], [-0.41, 0.41], [0.41, -0.41], [-0.41, -0.41]];
+    const motorGeo = new THREE.CylinderGeometry(0.065, 0.06, 0.09, 10);
+    const guardGeo = new THREE.TorusGeometry(0.24, 0.018, 8, 22);
+    const bladeGeo = new THREE.BoxGeometry(0.41, 0.012, 0.048);
+
+    motorCoords.forEach(([mx, mz], idx) => {
+      const pod = new THREE.Mesh(motorGeo, darkMat);
+      pod.position.set(mx, 0.03, mz);
+      drone.add(pod);
+      const guard = new THREE.Mesh(guardGeo, guardMat);
+      guard.rotation.x = Math.PI / 2;
+      guard.position.set(mx, 0.065, mz);
+      drone.add(guard);
+      const rg = new THREE.Group();
+      rg.position.set(mx, 0.085, mz);
+      const b1 = new THREE.Mesh(bladeGeo, bladeMat);
+      const b2 = new THREE.Mesh(bladeGeo, bladeMat); b2.rotation.y = Math.PI / 2;
+      rg.add(b1, b2);
+      drone.add(rg);
+      rotors.push({ rg, dir: idx % 2 === 0 ? 1 : -1 });
+    });
+
+    // Action scan beam
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0x46b8ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.35, 16, 1, true), beamMat);
+    beam.position.y = -0.78;
+    drone.add(beam);
+
+    // Particle pool
+    const pGeo = new THREE.BoxGeometry(1, 1, 1);
+    const pMeshes = [];
+    for (let i = 0; i < 48; i++) {
+      const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      m.visible = false;
+      scene.add(m);
+      pMeshes.push(m);
+    }
+
+    // Raycast tile picker override
+    const raycaster = new THREE.Raycaster();
+    pickTileFn = (sx, sy) => {
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((sx - rect.left) / rect.width) * 2 - 1, -((sy - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(tilePickMeshes, false);
+      if (hits.length > 0) {
+        const { gx, gy } = hits[0].object.userData;
+        setTileRipe(gx, gy);
+      }
+    };
+
+    function resize() {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, getPerfCfg().dpr));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    applyPerfFn = () => {
+      renderer.shadowMap.enabled = getPerfCfg().shadows;
+      resize();
+    };
+    window.addEventListener('resize', resize);
+    resize();
+
+    let lastT = performance.now();
+    let lastRenderT = performance.now();
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const minMs = 1000 / getPerfCfg().fps;
+      if (now - lastRenderT < minMs - 1.5) return;
+      lastRenderT = now;
+      const dt = Math.min(0.06, (now - lastT) / 1000);
+      lastT = now;
+      updateSimulation(dt);
+
+      const eye = getCameraPos();
+      camera.position.set(eye[0], eye[1], eye[2]);
+      camera.lookAt(0, 0.25, 0);
+
+      for (const tv of tileViews) {
+        const t = tv.tile;
+        const pop = Math.sin(t.bounce * Math.PI) * 0.11;
+        tv.group.position.y = pop;
+        tv.block.material[2] = t.tilled ? soilTopMat : grassTopMat;
+        tv.furrows.visible = t.tilled;
+        tv.cropGroup.visible = t.tilled && t.stage > 0;
+        if (tv.cropGroup.visible) {
+          const baseH = t.stage === 1 ? 0.28 : (t.stage === 2 ? 0.56 : 0.88);
+          const sMat = t.stage === 1 ? stalkGreenMat : (t.stage === 2 ? stalkMidMat : stalkGoldMat);
+          const showHead = t.stage === 3;
+          for (let i = 0; i < tv.stalks.length; i++) {
+            const st = tv.stalks[i];
+            const h = baseH * st.hJitter;
+            st.stem.scale.y = h;
+            st.stem.position.y = h * 0.5;
+            st.stem.material = sMat;
+            st.head.visible = showHead;
+            st.head.position.y = h + 0.04;
+            const sway = Math.sin(state.time * 2.2 + t.swaySeed + i * 0.7) * (t.stage * 0.032);
+            st.sg.rotation.z = sway;
+            st.sg.rotation.x = sway * 0.6;
+          }
+        }
+      }
+
+      const targetW = gridToWorld(state.droneX, state.droneY);
+      ring.position.x = targetW.x;
+      ring.position.z = targetW.z;
+      const rs = 0.96 + Math.sin(state.time * 4.5) * 0.04;
+      ring.scale.set(rs, rs, 1);
+
+      drone.position.set(state.worldPos.x, state.worldPos.y, state.worldPos.z);
+      const tiltPitch = Math.max(-0.28, Math.min(0.28, state.vel.z * 0.075));
+      const tiltRoll = Math.max(-0.28, Math.min(0.28, -state.vel.x * 0.075));
+      drone.rotation.x = tiltPitch;
+      drone.rotation.z = tiltRoll;
+      for (const r of rotors) r.rg.rotation.y = state.rotorAngle * r.dir;
+
+      beamMat.opacity = state.beamAlpha * 0.34;
+      beamMat.color.setRGB(state.beamColor[0], state.beamColor[1], state.beamColor[2]);
+      beam.visible = state.beamAlpha > 0.02;
+
+      for (let i = 0; i < pMeshes.length; i++) {
+        const m = pMeshes[i];
+        const p = state.particles[i];
+        if (!p) { m.visible = false; continue; }
+        m.visible = true;
+        m.position.set(p.x, p.y, p.z);
+        const s = p.size * (p.life / p.maxLife);
+        m.scale.set(s, s, s);
+        m.material.color.setRGB(p.color[0], p.color[1], p.color[2]);
+      }
+
+      renderer.render(scene, camera);
+    }
+    emitUI();
+    requestAnimationFrame(frame);
+  }
+
+  // --- Renderer B: Zero-Dependency Pure WebGL 3D Fallback Engine (100% Offline Ready) ---
+  function startPureWebGLRenderer() {
+    state.engine = 'webgl';
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: true }) || canvas.getContext('experimental-webgl');
+    if (!gl) return;
+
+    const vsSrc = `
+      attribute vec3 aPos;
+      attribute vec3 aNorm;
+      uniform mat4 uMVP;
+      uniform mat4 uModel;
+      varying vec3 vNorm;
+      void main() {
+        gl_Position = uMVP * vec4(aPos, 1.0);
+        vNorm = mat3(uModel) * aNorm;
+      }
+    `;
+    const fsSrc = `
+      precision mediump float;
+      varying vec3 vNorm;
+      uniform vec3 uColor;
+      uniform float uAlpha;
+      uniform float uUnlit;
+      void main() {
+        vec3 n = normalize(vNorm);
+        vec3 sunDir = normalize(vec3(0.52, 0.80, 0.42));
+        float diff = max(dot(n, sunDir), 0.0);
+        float hemi = 0.5 + 0.5 * n.y;
+        float light = mix(0.42 + hemi * 0.24 + diff * 0.52, 1.0, uUnlit);
+        vec3 col = uColor * light;
+        gl_FragColor = vec4(col, uAlpha);
+      }
+    `;
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return sh;
+    }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const locPos = gl.getAttribLocation(prog, 'aPos');
+    const locNorm = gl.getAttribLocation(prog, 'aNorm');
+    const uMVP = gl.getUniformLocation(prog, 'uMVP');
+    const uModel = gl.getUniformLocation(prog, 'uModel');
+    const uColor = gl.getUniformLocation(prog, 'uColor');
+    const uAlpha = gl.getUniformLocation(prog, 'uAlpha');
+    const uUnlit = gl.getUniformLocation(prog, 'uUnlit');
+
+    function makeMesh(verts, norms) {
+      const vb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+      const nb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, nb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(norms), gl.STATIC_DRAW);
+      return { vb, nb, count: verts.length / 3 };
+    }
+
+    function createBox() {
+      const p = [], n = [];
+      const faces = [
+        { d:[0,0,1],  v:[[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]] },
+        { d:[0,0,-1], v:[[.5,-.5,-.5],[-.5,-.5,-.5],[-.5,.5,-.5],[.5,.5,-.5]] },
+        { d:[0,1,0],  v:[[-.5,.5,.5],[.5,.5,.5],[.5,.5,-.5],[-.5,.5,-.5]] },
+        { d:[0,-1,0], v:[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,-.5,.5],[-.5,-.5,.5]] },
+        { d:[1,0,0],  v:[[.5,-.5,.5],[.5,-.5,-.5],[.5,.5,-.5],[.5,.5,.5]] },
+        { d:[-1,0,0], v:[[-.5,-.5,-.5],[-.5,-.5,.5],[-.5,.5,.5],[-.5,.5,-.5]] }
+      ];
+      for (const f of faces) {
+        const idx = [0,1,2, 0,2,3];
+        for (const i of idx) { p.push(...f.v[i]); n.push(...f.d); }
+      }
+      return makeMesh(p, n);
+    }
+
+    function createRing(inner, outer, segs) {
+      const p = [], n = [];
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2;
+        const a1 = ((i + 1) / segs) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const h = 0.018;
+        // Top & outer band
+        p.push(c0*inner,h,s0*inner, c0*outer,h,s0*outer, c1*outer,h,s1*outer,
+               c0*inner,h,s0*inner, c1*outer,h,s1*outer, c1*inner,h,s1*inner);
+        for (let k=0;k<6;k++) n.push(0,1,0);
+        p.push(c0*outer,-h,s0*outer, c1*outer,-h,s1*outer, c1*outer,h,s1*outer,
+               c0*outer,-h,s0*outer, c1*outer,h,s1*outer, c0*outer,h,s0*outer);
+        for (let k=0;k<6;k++) n.push(c0,0,s0);
+      }
+      return makeMesh(p, n);
+    }
+
+    function createOcta() {
+      const p = [], n = [];
+      const top = [0, 0.5, 0], bot = [0, -0.5, 0];
+      const ring = [[0.5,0,0],[0,0,0.5],[-0.5,0,0],[0,0,-0.5]];
+      for (let i = 0; i < 4; i++) {
+        const a = ring[i], b = ring[(i+1)%4];
+        const nu = norm3(cross3(sub3(b,top), sub3(a,top)));
+        p.push(...top,...b,...a); for(let k=0;k<3;k++) n.push(...nu);
+        const nd = norm3(cross3(sub3(a,bot), sub3(b,bot)));
+        p.push(...bot,...a,...b); for(let k=0;k<3;k++) n.push(...nd);
+      }
+      return makeMesh(p, n);
+    }
+
+    const boxMesh = createBox();
+    const guardMesh = createRing(0.20, 0.24, 18);
+    const headMesh = createOcta();
+
+    let vpMat = mat4Identity();
+    function bindMesh(m) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.vb);
+      gl.enableVertexAttribArray(locPos);
+      gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.nb);
+      gl.enableVertexAttribArray(locNorm);
+      gl.vertexAttribPointer(locNorm, 3, gl.FLOAT, false, 0, 0);
+    }
+    let lastMesh = null;
+    function draw(mesh, model, color, alpha = 1.0, unlit = 0.0) {
+      if (mesh !== lastMesh) { bindMesh(mesh); lastMesh = mesh; }
+      gl.uniformMatrix4fv(uModel, false, model);
+      gl.uniformMatrix4fv(uMVP, false, mat4Mul(vpMat, model));
+      gl.uniform3f(uColor, color[0], color[1], color[2]);
+      gl.uniform1f(uAlpha, alpha);
+      gl.uniform1f(uUnlit, unlit);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+
+    const offsets = [
+      [-0.44,-0.44],[0,-0.46],[0.44,-0.42],
+      [-0.46,0.02],[0.02,0.04],[0.42,-0.02],
+      [-0.42,0.44],[-0.02,0.46],[0.45,0.43]
+    ];
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, getPerfCfg().dpr);
+      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w; canvas.height = h;
+      }
+      gl.viewport(0, 0, w, h);
+    }
+    applyPerfFn = resize;
+    window.addEventListener('resize', resize);
+    resize();
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    let lastT = performance.now();
+    let lastRenderT = performance.now();
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const minMs = 1000 / getPerfCfg().fps;
+      if (now - lastRenderT < minMs - 1.5) return;
+      lastRenderT = now;
+      const dt = Math.min(0.06, (now - lastT) / 1000);
+      lastT = now;
+      updateSimulation(dt);
+      resize();
+
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      lastMesh = null;
+
+      const aspect = canvas.width / Math.max(canvas.height, 1);
+      const proj = mat4Perspective(45 * Math.PI / 180, aspect, 0.2, 70);
+      const view = mat4LookAt(getCameraPos(), [0, 0.25, 0], [0, 1, 0]);
+      vpMat = mat4Mul(proj, view);
+
+      // Diorama base platform
+      const baseSize = GRID * STEP_SPAN + 1.05;
+      draw(boxMesh, mat4TRS(0, -0.46, 0, 0, 0, 0, baseSize, 0.55, baseSize), [0.30, 0.23, 0.17]);
+      draw(boxMesh, mat4TRS(0, -0.16, 0, 0, 0, 0, baseSize + 0.18, 0.12, baseSize + 0.18), [0.44, 0.34, 0.24]);
+      // North compass arrow (gold)
+      draw(headMesh, mat4TRS(0, -0.02, -baseSize/2 - 0.18, Math.PI/2, 0, 0, 0.30, 0.42, 0.18), [0.96, 0.72, 0.18], 1, 0.2);
+
+      // Tiles + Furrows + 3-stage wheat
+      for (const t of state.tiles) {
+        const w = gridToWorld(t.gx, t.gy);
+        const pop = Math.sin(t.bounce * Math.PI) * 0.11;
+        // Earth block + colored top cap
+        draw(boxMesh, mat4TRS(w.x, -0.02 + pop, w.z, 0, 0, 0, TILE_SIZE, 0.30, TILE_SIZE), [0.36, 0.26, 0.18]);
+        const topCol = t.tilled ? [0.44, 0.29, 0.17] : [0.34, 0.67, 0.30];
+        draw(boxMesh, mat4TRS(w.x, 0.17 + pop, w.z, 0, 0, 0, TILE_SIZE * 0.99, 0.08, TILE_SIZE * 0.99), topCol);
+
+        if (t.tilled) {
+          for (let i = -2; i <= 2; i++) {
+            draw(boxMesh, mat4TRS(w.x, 0.225 + pop, w.z + i * 0.26, 0, 0, 0, TILE_SIZE * 0.86, 0.05, 0.13), [0.32, 0.20, 0.11]);
+          }
+          if (t.stage > 0) {
+            const baseH = t.stage === 1 ? 0.28 : (t.stage === 2 ? 0.56 : 0.88);
+            const sCol = t.stage === 1 ? [0.31, 0.64, 0.24] : (t.stage === 2 ? [0.56, 0.75, 0.23] : [0.80, 0.66, 0.22]);
+            for (let i = 0; i < offsets.length; i++) {
+              const h = baseH * (0.88 + (i % 3) * 0.1);
+              const sway = Math.sin(state.time * 2.2 + t.swaySeed + i * 0.7) * (t.stage * 0.035);
+              const ox = w.x + offsets[i][0];
+              const oz = w.z + offsets[i][1];
+              draw(boxMesh, mat4TRS(ox + sway * 0.25, 0.21 + pop + h * 0.5, oz, sway * 0.5, 0, -sway, 0.055, h, 0.055), sCol);
+              if (t.stage === 3) {
+                draw(headMesh, mat4TRS(ox + sway * 0.52, 0.21 + pop + h + 0.07, oz, sway * 0.5, 0, -sway, 0.16, 0.28, 0.16), [0.97, 0.78, 0.20]);
+              }
+            }
+          }
+        }
+      }
+
+      // Target tile highlight frame
+      const tw = gridToWorld(state.droneX, state.droneY);
+      const rs = TILE_SIZE * (0.98 + Math.sin(state.time * 4.5) * 0.03);
+      const hs = rs / 2;
+      draw(boxMesh, mat4TRS(tw.x, 0.235, tw.z - hs, 0, 0, 0, rs, 0.035, 0.075), [0.27, 0.80, 1.0], 0.9, 1.0);
+      draw(boxMesh, mat4TRS(tw.x, 0.235, tw.z + hs, 0, 0, 0, rs, 0.035, 0.075), [0.27, 0.80, 1.0], 0.9, 1.0);
+      draw(boxMesh, mat4TRS(tw.x - hs, 0.235, tw.z, 0, 0, 0, 0.075, 0.035, rs), [0.27, 0.80, 1.0], 0.9, 1.0);
+      draw(boxMesh, mat4TRS(tw.x + hs, 0.235, tw.z, 0, 0, 0, 0.075, 0.035, rs), [0.27, 0.80, 1.0], 0.9, 1.0);
+
+      // Soft contact shadow under drone
+      draw(boxMesh, mat4TRS(state.worldPos.x, 0.228, state.worldPos.z, 0, 0, 0, 0.95, 0.015, 0.95), [0.05, 0.07, 0.05], 0.28, 1.0);
+
+      // Quadcopter hierarchy
+      const tiltPitch = Math.max(-0.28, Math.min(0.28, state.vel.z * 0.075));
+      const tiltRoll = Math.max(-0.28, Math.min(0.28, -state.vel.x * 0.075));
+      const dRoot = mat4TRS(state.worldPos.x, state.worldPos.y, state.worldPos.z, tiltPitch, 0, tiltRoll, 1, 1, 1);
+      const drawD = (mesh, local, color, alpha = 1, unlit = 0) => draw(mesh, mat4Mul(dRoot, local), color, alpha, unlit);
+
+      // Body + canopy + belly + glowing blue visor
+      drawD(boxMesh, mat4TRS(0, 0, 0, 0, 0, 0, 0.46, 0.17, 0.56), [0.95, 0.97, 0.99]);
+      drawD(boxMesh, mat4TRS(0, 0.11, -0.02, 0, 0, 0, 0.36, 0.09, 0.42), [0.92, 0.95, 0.98]);
+      drawD(boxMesh, mat4TRS(0, -0.1, 0, 0, 0, 0, 0.38, 0.05, 0.44), [0.16, 0.20, 0.24]);
+      drawD(boxMesh, mat4TRS(0, 0.01, -0.27, 0, 0, 0, 0.30, 0.085, 0.10), [0.22, 0.74, 1.0], 1, 0.85);
+
+      // Landing skids
+      for (const sx of [-0.21, 0.21]) {
+        drawD(boxMesh, mat4TRS(sx, -0.25, 0, 0, 0, 0, 0.038, 0.038, 0.58), [0.16, 0.20, 0.24]);
+        drawD(boxMesh, mat4TRS(sx * 0.92, -0.16, -0.15, 0, 0, 0, 0.032, 0.17, 0.032), [0.16, 0.20, 0.24]);
+        drawD(boxMesh, mat4TRS(sx * 0.92, -0.16, 0.15, 0, 0, 0, 0.032, 0.17, 0.032), [0.16, 0.20, 0.24]);
+      }
+
+      // X-arms
+      drawD(boxMesh, mat4TRS(0, 0, 0, 0, Math.PI/4, 0, 0.88, 0.048, 0.068), [0.18, 0.22, 0.27]);
+      drawD(boxMesh, mat4TRS(0, 0, 0, 0, -Math.PI/4, 0, 0.88, 0.048, 0.068), [0.18, 0.22, 0.27]);
+
+      // 4 Motors + guard rings + spinning blades
+      const motors = [[0.41,0.41],[-0.41,0.41],[0.41,-0.41],[-0.41,-0.41]];
+      motors.forEach(([mx, mz], idx) => {
+        drawD(boxMesh, mat4TRS(mx, 0.035, mz, 0, 0, 0, 0.12, 0.09, 0.12), [0.16, 0.20, 0.24]);
+        drawD(guardMesh, mat4TRS(mx, 0.065, mz, 0, 0, 0, 1, 1, 1), [0.24, 0.30, 0.35]);
+        const ang = state.rotorAngle * (idx % 2 === 0 ? 1 : -1);
+        drawD(boxMesh, mat4TRS(mx, 0.09, mz, 0, ang, 0, 0.40, 0.015, 0.05), [0.12, 0.15, 0.18], 0.88);
+        drawD(boxMesh, mat4TRS(mx, 0.09, mz, 0, ang + Math.PI/2, 0, 0.40, 0.015, 0.05), [0.12, 0.15, 0.18], 0.88);
+      });
+
+      // Particles
+      for (const p of state.particles) {
+        const s = p.size * (p.life / p.maxLife);
+        draw(boxMesh, mat4TRS(p.x, p.y, p.z, state.time * 4, state.time * 3, 0, s, s, s), p.color, 1, 0.45);
+      }
+
+      // Action beam (drawn last for transparency)
+      if (state.beamAlpha > 0.02) {
+        drawD(boxMesh, mat4TRS(0, -0.68, 0, 0, state.time * 2, 0, 0.56, 1.05, 0.56), state.beamColor, state.beamAlpha * 0.28, 1.0);
+      }
+    }
+    emitUI();
+    requestAnimationFrame(frame);
+  }
+
+  // --- Boot: Try Three.js CDN quickly; fall back immediately if offline ---
+  initTiles();
+  let booted = false;
+  function boot(preferThree) {
+    if (booted) return;
+    booted = true;
+    if (preferThree && window.THREE) {
+      try { startThreeRenderer(); return; } catch (_) {}
+    }
+    startPureWebGLRenderer();
+  }
+
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';
+  s.async = true;
+  const fallbackTimer = setTimeout(() => boot(false), 1800);
+  s.onload = () => { clearTimeout(fallbackTimer); boot(true); };
+  s.onerror = () => { clearTimeout(fallbackTimer); boot(false); };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>

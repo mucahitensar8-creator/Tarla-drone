@@ -1,0 +1,6 @@
+{
+  "name": "Tarla Drone",
+  "description": "4x4 buğday tarlası drone otomasyonu 3D WebGL simülatörü ve tek dosya HTML/Pydroid 3 dışa aktarıcı.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

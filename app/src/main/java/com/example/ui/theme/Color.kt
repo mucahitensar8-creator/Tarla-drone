@@ -1,0 +1,42 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Sunlit Meadow & Precision Drone Palette
+val ForestDeep = Color(0xFF142419)
+val ForestSurface = Color(0xFF1D3423)
+val ForestPanel = Color(0xD417291C)
+val ForestPanelBorder = Color(0x38FFF1CC)
+
+val MeadowGreen = Color(0xFF43A85A)
+val MeadowGreenBright = Color(0xFF6DD483)
+val WheatGold = Color(0xFFF5B82E)
+val WheatGoldSoft = Color(0xFFFEE08A)
+val VisorSky = Color(0xFF42BCFF)
+val HarvestAmber = Color(0xFFE98A3C)
+val SoilLoam = Color(0xFF6C482C)
+
+val ParchmentText = Color(0xFFF7F4EB)
+val SageMuted = Color(0xFFC5D1C0)
+val InkDark = Color(0xFF152218)
+val SkyBackdrop = Color(0xFF6DB6E8)
+val SkyMid = Color(0xFFB8E0F5)
+val SkyHorizon = Color(0xFFF3ECD4)
+val OceanDeep = Color(0xFF133E60)
+val OceanCardTop = Color(0xFF1A4366)
+
+// Bedrock Edition Voxel UI Tokens
+val BedrockHudBg = Color(0xB3151B22)
+val BedrockHudBorder = Color(0x3DFFFFFF)
+val BedrockStone = Color(0xFF3E4246)
+val BedrockStoneDark = Color(0xFF23272B)
+val BedrockPlayGreen = Color(0xFF429134)
+val BedrockPlayGreenDark = Color(0xFF275B1E)
+val BedrockDanger = Color(0xFFC84D3C)
+
+// Cinema Video Player Tokens
+val CinemaBg = Color(0xFF141114)
+val CinemaSurface = Color(0xFF1F1A1E)
+val CinemaSurfaceAlt = Color(0xFF2A2328)
+val CinemaRed = Color(0xFFFF5247)
+val CinemaBorder = Color(0x2EFFFFFF)
