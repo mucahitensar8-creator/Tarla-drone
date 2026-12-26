@@ -38,7 +38,6 @@ class VideoPlayerActivity : ComponentActivity() {
               startActivity(Intent(this, ToolboxActivity::class.java))
             },
             onOpenVideoPlayer = { showHub = false },
-            onBack = { showHub = false },
           )
         } else {
           VideoPlayerScreen(

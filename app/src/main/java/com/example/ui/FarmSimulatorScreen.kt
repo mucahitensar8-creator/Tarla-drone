@@ -15,41 +15,26 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,8 +43,6 @@ import com.example.R
 import com.example.data.SimulatorExporter
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.ExportBottomSheet
-import com.example.ui.components.SamsungNavBar
-import com.example.ui.components.shouldShowInAppNavBar
 import com.example.ui.components.TopTelemetryHud
 import com.example.ui.theme.SkyBackdrop
 import com.example.ui.theme.SkyHorizon
@@ -138,37 +121,21 @@ fun FarmSimulatorScreen(
     webView.evaluateJavascript("window.TarlaSim && window.TarlaSim.$command;", null)
   }
 
-  var isFullScreen by remember { mutableStateOf(false) }
-  BackHandler(enabled = isFullScreen) { isFullScreen = false }
-  val showNavBar = shouldShowInAppNavBar()
   Scaffold(
     containerColor = SkyBackdrop,
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    bottomBar = {
-      if (showNavBar) {
-        SamsungNavBar(
-          containerColor = Color(0xFF0E1A12),
-          onRecents = onOpenHub,
-          onHome = { runJs("reset()") },
-          onBack = {
-            if (isFullScreen) isFullScreen = false else onOpenHub()
-          },
-        )
-      }
-    },
     snackbarHost = {
       SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
           .navigationBarsPadding()
-          .padding(bottom = if (showNavBar) 180.dp else 132.dp),
+          .padding(bottom = 132.dp),
       )
     },
-  ) { innerPadding ->
+  ) { _ ->
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
         .background(
           Brush.verticalGradient(
             colors = listOf(SkyBackdrop, SkyMid, SkyHorizon),
@@ -182,73 +149,38 @@ fun FarmSimulatorScreen(
       )
 
       // Top native Material 3 HUD
-      AnimatedVisibility(
-        visible = !isFullScreen,
-        enter = fadeIn(),
-        exit = fadeOut(),
+      TopTelemetryHud(
+        state = uiState,
+        onResetCamera = { runJs("resetCamera()") },
+        onOpenExport = { viewModel.setExportSheetVisible(true) },
+        onToggleHint = { viewModel.toggleHintBanner() },
+        onSwitchToPocketCraft = onSwitchToPocketCraft,
+        onOpenHub = onOpenHub,
+        onCyclePerf = {
+          val next = viewModel.cyclePerfProfile()
+          runJs("setPerf('${next.webModeKey}')")
+        },
         modifier = Modifier
           .align(Alignment.TopCenter)
           .statusBarsPadding()
           .padding(horizontal = 12.dp, vertical = 10.dp),
-      ) {
-        TopTelemetryHud(
-          state = uiState,
-          onResetCamera = { runJs("resetCamera()") },
-          onOpenExport = { viewModel.setExportSheetVisible(true) },
-          onToggleHint = { viewModel.toggleHintBanner() },
-          onSwitchToPocketCraft = onSwitchToPocketCraft,
-          onOpenHub = onOpenHub,
-          onCyclePerf = {
-            val next = viewModel.cyclePerfProfile()
-            runJs("setPerf('${next.webModeKey}')")
-          },
-        )
-      }
+      )
 
       // Bottom native Material 3 control dock & log bar
-      AnimatedVisibility(
-        visible = !isFullScreen,
-        enter = fadeIn(),
-        exit = fadeOut(),
+      BottomControlDock(
+        state = uiState,
+        onToggleRun = { runJs("toggle()") },
+        onStep = { runJs("step()") },
+        onReset = { runJs("reset()") },
+        onCycleSpeed = {
+          val nextSpeed = (uiState.speed % 3) + 1
+          runJs("setSpeed($nextSpeed)")
+        },
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .navigationBarsPadding()
           .padding(horizontal = 12.dp, vertical = 12.dp),
-      ) {
-        BottomControlDock(
-          state = uiState,
-          onToggleRun = { runJs("toggle()") },
-          onStep = { runJs("step()") },
-          onReset = { runJs("reset()") },
-          onCycleSpeed = {
-            val nextSpeed = (uiState.speed % 3) + 1
-            runJs("setSpeed($nextSpeed)")
-          },
-        )
-      }
-
-      // Floating Full-Screen Expand / Exit button (clean edge corner, 48dp touch target)
-      Surface(
-        onClick = { isFullScreen = !isFullScreen },
-        shape = CircleShape,
-        color = Color(0xB8142419),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-        modifier = Modifier
-          .align(Alignment.BottomEnd)
-          .navigationBarsPadding()
-          .padding(end = 14.dp, bottom = if (isFullScreen) 18.dp else 138.dp)
-          .size(48.dp)
-          .testTag("tarla_fullscreen_toggle"),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = if (isFullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-            contentDescription = stringResource(R.string.cd_video_expand),
-            tint = Color.White,
-            modifier = Modifier.size(22.dp),
-          )
-        }
-      }
+      )
     }
   }
 

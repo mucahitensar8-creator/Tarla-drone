@@ -235,7 +235,6 @@ fun YouTubeWebFeedView(
       when (event) {
         Lifecycle.Event.ON_PAUSE -> {
           webView.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause();});", null)
-          CookieManager.getInstance().flush()
           webView.onPause()
         }
         Lifecycle.Event.ON_RESUME -> {

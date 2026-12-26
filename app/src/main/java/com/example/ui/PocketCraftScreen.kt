@@ -90,8 +90,6 @@ import com.example.ui.components.ExportBottomSheet
 import com.example.ui.components.PocketCraftPauseOverlay
 import com.example.ui.components.PocketCraftSettingsOverlay
 import com.example.ui.components.PocketCraftTitleOverlay
-import com.example.ui.components.SamsungNavBar
-import com.example.ui.components.shouldShowInAppNavBar
 import com.example.ui.theme.BedrockHudBg
 import com.example.ui.theme.BedrockHudBorder
 import com.example.ui.theme.ForestPanel
@@ -241,41 +239,10 @@ fun PocketCraftScreen(
   }
 
   val isActivelyPlaying = screenMode == CraftScreenMode.PLAYING && !showPause && !showSettings
-  val showNavBar = shouldShowInAppNavBar()
 
   Scaffold(
     containerColor = SkyBackdrop,
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    bottomBar = {
-      if (showNavBar) {
-        SamsungNavBar(
-          containerColor = Color(0xFF0A0F12),
-          onRecents = onOpenHub,
-          onHome = {
-            showSettings = false
-            showPause = false
-            world.joyX = 0f
-            world.joyY = 0f
-            world.flyVerticalInput = 0f
-            screenMode = CraftScreenMode.TITLE
-          },
-          onBack = {
-            when {
-              showExport -> showExport = false
-              showSettings -> showSettings = false
-              showPause -> showPause = false
-              screenMode == CraftScreenMode.PLAYING -> {
-                world.joyX = 0f
-                world.joyY = 0f
-                world.flyVerticalInput = 0f
-                showPause = true
-              }
-              else -> onExitApp()
-            }
-          },
-        )
-      }
-    },
     snackbarHost = {
       SnackbarHost(
         hostState = snackbarHostState,
@@ -284,12 +251,8 @@ fun PocketCraftScreen(
           .padding(bottom = 86.dp),
       )
     },
-  ) { innerPadding ->
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding),
-    ) {
+  ) { _ ->
+    Box(modifier = Modifier.fillMaxSize()) {
       // Full-bleed hardware-accelerated OpenGL ES 2.0 voxel world with birch trees & drifting clouds
       AndroidView(
         factory = { glView },

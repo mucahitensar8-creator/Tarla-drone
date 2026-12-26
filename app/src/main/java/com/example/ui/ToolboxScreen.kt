@@ -51,8 +51,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.WeatherCity
 import com.example.data.WeatherRepository
-import com.example.ui.components.SamsungNavBar
-import com.example.ui.components.shouldShowInAppNavBar
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPanel
 import com.example.ui.theme.ForestPanelBorder
@@ -97,25 +95,13 @@ fun ToolboxScreen(
     loadWeather(WeatherRepository.DEFAULT_CITY)
   }
 
-  val showNavBar = shouldShowInAppNavBar()
   Scaffold(
     containerColor = ForestDeep,
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    bottomBar = {
-      if (showNavBar) {
-        SamsungNavBar(
-          containerColor = ForestDeep,
-          onRecents = onOpenHub,
-          onHome = { activeTab = 0 },
-          onBack = onOpenHub,
-        )
-      }
-    },
-  ) { innerPadding ->
+  ) { _ ->
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
         .background(
           Brush.verticalGradient(
             colors = listOf(OceanDeep, ForestDeep),

@@ -49,8 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.ui.components.SamsungNavBar
-import com.example.ui.components.shouldShowInAppNavBar
+import com.example.ui.components.PhoneAppsSection
 import com.example.ui.theme.CinemaRed
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPanelBorder
@@ -69,10 +68,8 @@ fun AppHubScreen(
   onOpenPocketCraft: () -> Unit,
   onOpenToolbox: () -> Unit = {},
   onOpenVideoPlayer: () -> Unit = {},
-  onBack: () -> Unit = onOpenTarlaDrone,
 ) {
-  val showNavBar = shouldShowInAppNavBar()
-  Column(
+  Box(
     modifier = Modifier
       .fillMaxSize()
       .background(
@@ -83,11 +80,10 @@ fun AppHubScreen(
   ) {
     Column(
       modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth()
+        .fillMaxSize()
         .verticalScroll(rememberScrollState())
         .statusBarsPadding()
-        .then(if (showNavBar) Modifier else Modifier.navigationBarsPadding())
+        .navigationBarsPadding()
         .padding(horizontal = 18.dp, vertical = 18.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -166,16 +162,10 @@ fun AppHubScreen(
           testTag = "hub_open_video_player",
           onClick = onOpenVideoPlayer,
         )
-      }
-    }
 
-    if (showNavBar) {
-      SamsungNavBar(
-        containerColor = ForestDeep,
-        onRecents = {},
-        onHome = onOpenTarlaDrone,
-        onBack = onBack,
-      )
+        // Phone Apps Quick Launcher Grid (20 apps + folders from user's home screen)
+        PhoneAppsSection()
+      }
     }
   }
 }

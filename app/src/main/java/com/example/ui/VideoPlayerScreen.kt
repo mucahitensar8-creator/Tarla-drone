@@ -108,11 +108,9 @@ import com.example.R
 import com.example.VideoPlayerActivity
 import com.example.data.SavedVideo
 import com.example.data.VideoRepository
-import com.example.ui.components.SamsungNavBar
 import com.example.ui.components.YouTubeEmbedPlayer
 import com.example.ui.components.YouTubeWebController
 import com.example.ui.components.YouTubeWebFeedView
-import com.example.ui.components.shouldShowInAppNavBar
 import com.example.ui.theme.CinemaBg
 import com.example.ui.theme.CinemaBorder
 import com.example.ui.theme.CinemaRed
@@ -952,32 +950,6 @@ fun VideoPlayerScreen(
               }
             }
           }
-        }
-
-        if (shouldShowInAppNavBar()) {
-          SamsungNavBar(
-            containerColor = FeedDarkBg,
-            onRecents = onOpenHub,
-            onHome = {
-              if (playerMode == PlayerMode.LIVE_FEED) {
-                selectedChipIdx = 0
-                headerExpanded = true
-                feedSearchText = ""
-                webController.goHome()
-              } else {
-                activeVideo = null
-                playerMode = PlayerMode.LIVE_FEED
-              }
-            },
-            onBack = {
-              when {
-                playerMode == PlayerMode.LIVE_FEED && !headerExpanded -> headerExpanded = true
-                playerMode == PlayerMode.LIVE_FEED && webController.canGoBack() -> webController.goBack()
-                playerMode == PlayerMode.LITE_IFRAME && activeVideo != null -> activeVideo = null
-                else -> onExitApp()
-              }
-            },
-          )
         }
       }
 
