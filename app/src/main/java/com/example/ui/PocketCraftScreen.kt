@@ -155,7 +155,7 @@ fun PocketCraftScreen(
   }
 
   // Native phone Back (<) flow:
-  // Settings -> close Settings | Pause -> resume | Playing -> open Pause | Title -> finish()
+  // Settings -> close Settings | Pause -> resume | Playing -> open Pause | Title -> App Hub
   BackHandler {
     when {
       showExport -> showExport = false
@@ -167,7 +167,7 @@ fun PocketCraftScreen(
         world.flyVerticalInput = 0f
         showPause = true
       }
-      else -> onExitApp()
+      else -> onOpenHub()
     }
   }
 

@@ -192,14 +192,14 @@ fun VideoPlayerScreen(
   }
 
   // Native phone Back (<) flow:
-  // Fullscreen -> restore header if collapsed -> web history back -> close lite player -> exit app
+  // Fullscreen -> restore header -> web history back -> close lite player -> App Hub
   BackHandler {
     when {
       fullscreenView != null -> exitFullscreen()
       playerMode == PlayerMode.LIVE_FEED && !headerExpanded -> headerExpanded = true
       playerMode == PlayerMode.LIVE_FEED && webController.canGoBack() -> webController.goBack()
       playerMode == PlayerMode.LITE_IFRAME && activeVideo != null -> activeVideo = null
-      else -> onExitApp()
+      else -> onOpenHub()
     }
   }
 

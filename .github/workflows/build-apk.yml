@@ -77,8 +77,8 @@ jobs:
         run: |
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
           COMMIT="$(git rev-parse --short HEAD)"
-          TITLE="Tarla Drone APK v1.1"
-          NOTES="Guncel surum v1.1 (${STAMP}, ${COMMIT}) — 4 ana uygulama (2x2) + 20 telefon uygulamasi kisayolu."
+          TITLE="Tarla Drone APK v1.2"
+          NOTES="Guncel surum v1.2 (${STAMP}, ${COMMIT}) — Geri (<) tusu artik tum uygulamalarda once Uygulamalar merkezini acar; 2x2 ana uygulamalar + 20 telefon uygulamasi kisayolu."
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest Tarla-Drone.apk --clobber
             gh release edit latest --title "$TITLE" --notes "$NOTES" --latest
