@@ -75,12 +75,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
+          STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          COMMIT="$(git rev-parse --short HEAD)"
+          TITLE="Tarla Drone APK v1.1"
+          NOTES="Guncel surum v1.1 (${STAMP}, ${COMMIT}) — 4 ana uygulama (2x2) + 20 telefon uygulamasi kisayolu."
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest Tarla-Drone.apk --clobber
+            gh release edit latest --title "$TITLE" --notes "$NOTES" --latest
           else
             gh release create latest Tarla-Drone.apk \
-              --title "Tarla Drone APK" \
-              --notes "ZIP acmadan dogrudan indirip kurabileceginiz guncel APK dosyasi."
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
           fi
 
       - name: Upload APK artifact (backup)

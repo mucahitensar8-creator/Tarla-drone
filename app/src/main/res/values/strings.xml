@@ -206,5 +206,6 @@
     <string name="shortcut_samsung_shop">Samsung Shop</string>
     <string name="shortcut_not_found">%1$s bu cihazda bulunamadı.</string>
     <string name="shortcut_folder_hint">Açmak istediğiniz uygulamaya dokunun</string>
+    <string name="hub_version_badge">v1.1</string>
 </resources>
 
