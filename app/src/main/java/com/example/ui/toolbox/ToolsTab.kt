@@ -81,9 +81,11 @@ fun ToolsTab() {
 
 private enum class ConvCategory(val label: String) {
   LENGTH("Uzunluk"),
+  AREA("Alan"),
   WEIGHT("Ağırlık"),
   TEMP("Sıcaklık"),
   SPEED("Hız"),
+  DATA("Veri"),
 }
 
 @Composable
@@ -100,6 +102,12 @@ private fun ConverterCard() {
         "Santimetre" to fmt(num * 100.0),
         "Mil" to fmt(num / 1609.344),
       )
+      ConvCategory.AREA -> listOf(
+        "Metrekare (m²)" to fmt(num),
+        "Dönüm (dekar)" to fmt(num / 1000.0),
+        "Hektar" to fmt(num / 10000.0),
+        "Kilometrekare" to fmt(num / 1_000_000.0),
+      )
       ConvCategory.WEIGHT -> listOf(
         "Kilogram" to fmt(num),
         "Gram" to fmt(num * 1000.0),
@@ -115,6 +123,12 @@ private fun ConverterCard() {
         "km/s" to fmt(num),
         "m/s" to fmt(num / 3.6),
         "mil/s" to fmt(num / 1.609344),
+      )
+      ConvCategory.DATA -> listOf(
+        "Megabayt (MB)" to fmt(num),
+        "Gigabayt (GB)" to fmt(num / 1024.0),
+        "Terabayt (TB)" to fmt(num / (1024.0 * 1024.0)),
+        "Kilobayt (KB)" to fmt(num * 1024.0),
       )
     }
   }
@@ -188,41 +202,139 @@ private fun ConverterCard() {
 
 @Composable
 private fun StopwatchCard() {
+  var isTimerMode by remember { mutableStateOf(false) }
   var running by remember { mutableStateOf(false) }
   var elapsedMs by remember { mutableLongStateOf(0L) }
+  var timerTotalMs by remember { mutableLongStateOf(25L * 60L * 1000L) }
+  var timerLeftMs by remember { mutableLongStateOf(25L * 60L * 1000L) }
+  var timerFinished by remember { mutableStateOf(false) }
   val laps = remember { mutableStateListOf<Long>() }
 
-  LaunchedEffect(running) {
+  LaunchedEffect(running, isTimerMode) {
     var last = System.currentTimeMillis()
     while (running) {
       delay(40L)
       val now = System.currentTimeMillis()
-      elapsedMs += (now - last)
+      val dt = now - last
       last = now
+      if (isTimerMode) {
+        timerLeftMs = (timerLeftMs - dt).coerceAtLeast(0L)
+        if (timerLeftMs == 0L) {
+          running = false
+          timerFinished = true
+        }
+      } else {
+        elapsedMs += dt
+      }
     }
   }
 
   ToolCardShell(
-    title = stringResource(R.string.tool_stopwatch),
+    title = if (isTimerMode) stringResource(R.string.tool_timer_mode) else stringResource(R.string.tool_stopwatch),
     icon = Icons.Outlined.Timer,
     accent = MeadowGreen,
   ) {
+    // Mode switch: Kronometre / Geri Sayım (Ders)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      listOf(false to R.string.tool_stopwatch_mode, true to R.string.tool_timer_mode).forEach { (timer, labelRes) ->
+        val sel = isTimerMode == timer
+        Surface(
+          onClick = {
+            running = false
+            timerFinished = false
+            isTimerMode = timer
+          },
+          shape = RoundedCornerShape(12.dp),
+          color = if (sel) MeadowGreen.copy(alpha = 0.28f) else ForestDeep,
+          border = BorderStroke(1.dp, if (sel) MeadowGreen else ForestPanelBorder),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = stringResource(labelRes),
+              style = MaterialTheme.typography.labelLarge,
+              color = if (sel) ParchmentText else SageMuted,
+            )
+          }
+        }
+      }
+    }
+
+    if (isTimerMode) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          25 to R.string.tool_focus_study,
+          5 to R.string.tool_focus_break,
+          15 to R.string.tool_focus_long,
+        ).forEach { (mins, labelRes) ->
+          val targetMs = mins * 60L * 1000L
+          val sel = timerTotalMs == targetMs
+          Surface(
+            onClick = {
+              running = false
+              timerFinished = false
+              timerTotalMs = targetMs
+              timerLeftMs = targetMs
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = if (sel) WheatGold.copy(alpha = 0.24f) else ForestDeep,
+            border = BorderStroke(1.dp, if (sel) WheatGold else ForestPanelBorder),
+            modifier = Modifier.height(48.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+              Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (sel) WheatGold else SageMuted,
+              )
+            }
+          }
+        }
+      }
+    }
+
     Text(
-      text = formatElapsed(elapsedMs),
+      text = if (isTimerMode) formatCountdown(timerLeftMs) else formatElapsed(elapsedMs),
       style = MaterialTheme.typography.displaySmall,
-      color = WheatGold,
+      color = if (timerFinished && isTimerMode) HarvestAmber else WheatGold,
       textAlign = TextAlign.Center,
       modifier = Modifier
         .fillMaxWidth()
         .testTag("stopwatch_display"),
     )
 
+    if (timerFinished && isTimerMode) {
+      Text(
+        text = stringResource(R.string.tool_timer_done),
+        style = MaterialTheme.typography.labelLarge,
+        color = HarvestAmber,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
+
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Button(
-        onClick = { running = !running },
+        onClick = {
+          if (isTimerMode && timerLeftMs == 0L) {
+            timerLeftMs = timerTotalMs
+            timerFinished = false
+          }
+          running = !running
+        },
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
           containerColor = if (running) HarvestAmber else MeadowGreen,
@@ -242,23 +354,30 @@ private fun StopwatchCard() {
         Text(text = if (running) "Durdur" else "Başlat", style = MaterialTheme.typography.labelLarge)
       }
 
-      OutlinedButton(
-        onClick = { if (elapsedMs > 0L) laps.add(0, elapsedMs) },
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, ForestPanelBorder),
-        modifier = Modifier
-          .weight(1f)
-          .height(48.dp)
-          .testTag("stopwatch_lap"),
-      ) {
-        Text(text = stringResource(R.string.tool_lap), color = ParchmentText)
+      if (!isTimerMode) {
+        OutlinedButton(
+          onClick = { if (elapsedMs > 0L) laps.add(0, elapsedMs) },
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, ForestPanelBorder),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("stopwatch_lap"),
+        ) {
+          Text(text = stringResource(R.string.tool_lap), color = ParchmentText)
+        }
       }
 
       OutlinedButton(
         onClick = {
           running = false
-          elapsedMs = 0L
-          laps.clear()
+          timerFinished = false
+          if (isTimerMode) {
+            timerLeftMs = timerTotalMs
+          } else {
+            elapsedMs = 0L
+            laps.clear()
+          }
         },
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, ForestPanelBorder),
@@ -275,7 +394,7 @@ private fun StopwatchCard() {
       }
     }
 
-    if (laps.isNotEmpty()) {
+    if (!isTimerMode && laps.isNotEmpty()) {
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         laps.take(4).forEachIndexed { idx, lapTime ->
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -300,12 +419,21 @@ private fun StopwatchCard() {
 private fun CalculatorCard() {
   var expr by remember { mutableStateOf("") }
   var result by remember { mutableStateOf("0") }
+  val history = remember { mutableStateListOf<String>() }
 
   fun onKey(k: String) {
     when (k) {
       "C" -> {
         expr = ""
         result = "0"
+      }
+      "%" -> {
+        val v = evalSafe(expr)
+        if (v != null) {
+          val pct = v / 100.0
+          result = fmt(pct)
+          expr = result
+        }
       }
       "⌫" -> {
         if (expr.isNotEmpty()) expr = expr.dropLast(1)
@@ -314,8 +442,13 @@ private fun CalculatorCard() {
       "=" -> {
         val v = evalSafe(expr)
         if (v != null) {
-          result = fmt(v)
-          expr = result
+          val formatted = fmt(v)
+          if (expr.isNotBlank() && expr != formatted) {
+            history.add(0, "$expr = $formatted")
+            if (history.size > 3) history.removeAt(history.lastIndex)
+          }
+          result = formatted
+          expr = formatted
         } else {
           result = "Hata"
         }
@@ -328,11 +461,11 @@ private fun CalculatorCard() {
   }
 
   val rows = listOf(
-    listOf("C", "⌫", "/", "*"),
-    listOf("7", "8", "9", "-"),
-    listOf("4", "5", "6", "+"),
-    listOf("1", "2", "3", "="),
-    listOf("0", "."),
+    listOf("C", "⌫", "%", "/"),
+    listOf("7", "8", "9", "*"),
+    listOf("4", "5", "6", "-"),
+    listOf("1", "2", "3", "+"),
+    listOf("0", ".", "="),
   )
 
   ToolCardShell(
@@ -394,7 +527,7 @@ private fun CalculatorCard() {
               color = bg,
               border = BorderStroke(1.dp, ForestPanelBorder),
               modifier = Modifier
-                .weight(if (key == "0") 3f else 1f)
+                .weight(if (key == "0") 2f else 1f)
                 .height(48.dp)
                 .testTag("calc_key_$key"),
             ) {
@@ -411,13 +544,34 @@ private fun CalculatorCard() {
         }
       }
     }
+    if (history.isNotEmpty()) {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = stringResource(R.string.tool_calc_history),
+          style = MaterialTheme.typography.labelSmall,
+          color = WheatGold,
+        )
+        history.forEach { entry ->
+          Text(
+            text = entry,
+            style = MaterialTheme.typography.labelSmall,
+            color = SageMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
   }
 }
 
 @Composable
 private fun RandomHelperCard() {
-  var dice by remember { mutableIntStateOf(6) }
+  var twoDice by remember { mutableStateOf(false) }
+  var diceA by remember { mutableIntStateOf(6) }
+  var diceB by remember { mutableIntStateOf(3) }
   var coinIsHeads by remember { mutableStateOf(true) }
+  var randNum by remember { mutableIntStateOf(42) }
 
   ToolCardShell(
     title = stringResource(R.string.tool_random),
@@ -431,15 +585,18 @@ private fun RandomHelperCard() {
       Column(
         modifier = Modifier.weight(1f),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
-          text = dice.toString(),
+          text = if (twoDice) "$diceA + $diceB" else diceA.toString(),
           style = MaterialTheme.typography.displaySmall,
           color = WheatGold,
         )
         Button(
-          onClick = { dice = Random.nextInt(1, 7) },
+          onClick = {
+            diceA = Random.nextInt(1, 7)
+            diceB = Random.nextInt(1, 7)
+          },
           shape = RoundedCornerShape(14.dp),
           colors = ButtonDefaults.buttonColors(containerColor = WheatGold, contentColor = InkDark),
           modifier = Modifier
@@ -449,12 +606,27 @@ private fun RandomHelperCard() {
         ) {
           Text(text = stringResource(R.string.tool_roll_dice), style = MaterialTheme.typography.labelLarge)
         }
+        Surface(
+          onClick = { twoDice = !twoDice },
+          shape = RoundedCornerShape(10.dp),
+          color = if (twoDice) WheatGold.copy(alpha = 0.2f) else ForestDeep,
+          border = BorderStroke(1.dp, if (twoDice) WheatGold else ForestPanelBorder),
+          modifier = Modifier.height(48.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Text(
+              text = stringResource(R.string.tool_dice_toggle),
+              style = MaterialTheme.typography.labelSmall,
+              color = if (twoDice) WheatGold else SageMuted,
+            )
+          }
+        }
       }
 
       Column(
         modifier = Modifier.weight(1f),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
           text = if (coinIsHeads) stringResource(R.string.tool_heads) else stringResource(R.string.tool_tails),
@@ -472,6 +644,24 @@ private fun RandomHelperCard() {
             .testTag("tool_flip_coin_button"),
         ) {
           Text(text = stringResource(R.string.tool_flip_coin), style = MaterialTheme.typography.labelLarge)
+        }
+        Surface(
+          onClick = { randNum = Random.nextInt(1, 101) },
+          shape = RoundedCornerShape(10.dp),
+          color = ForestDeep,
+          border = BorderStroke(1.dp, ForestPanelBorder),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+            Text(
+              text = "${stringResource(R.string.tool_random_number)}: $randNum",
+              style = MaterialTheme.typography.labelSmall,
+              color = ParchmentText,
+              maxLines = 1,
+            )
+          }
         }
       }
     }
@@ -515,6 +705,13 @@ private fun formatElapsed(ms: Long): String {
   val sec = totalSec % 60
   val cs = (ms % 1000) / 10
   return String.format(Locale.US, "%02d:%02d.%02d", min, sec, cs)
+}
+
+private fun formatCountdown(ms: Long): String {
+  val totalSec = (ms + 999L) / 1000L
+  val min = totalSec / 60
+  val sec = totalSec % 60
+  return String.format(Locale.US, "%02d:%02d", min, sec)
 }
 
 private fun fmt(v: Double): String {

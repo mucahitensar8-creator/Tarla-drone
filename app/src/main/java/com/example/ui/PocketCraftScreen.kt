@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Pause
@@ -83,9 +84,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.craft.BlockType
+import com.example.craft.CraftSoundEngine
+import com.example.craft.CraftWorldStorage
 import com.example.craft.PocketCraftRenderer
+import com.example.craft.TimeMode
 import com.example.craft.VoxelWorld
 import com.example.data.SimulatorExporter
+import com.example.ui.components.CraftMiniMap
 import com.example.ui.components.ExportBottomSheet
 import com.example.ui.components.PocketCraftPauseOverlay
 import com.example.ui.components.PocketCraftSettingsOverlay
@@ -128,6 +133,7 @@ fun PocketCraftScreen(
 
   val world = remember { VoxelWorld() }
   val renderer = remember { PocketCraftRenderer(world) }
+  val soundEngine = remember { CraftSoundEngine() }
 
   var screenMode by remember { mutableStateOf(CraftScreenMode.TITLE) }
   var showPause by remember { mutableStateOf(false) }
@@ -136,6 +142,8 @@ fun PocketCraftScreen(
 
   var perfProfile by remember { mutableStateOf(PerfProfile.FAST) }
   var viewRadius by remember { mutableIntStateOf(2) }
+  var timeMode by remember { mutableStateOf(TimeMode.AUTO) }
+  var showMiniMap by remember { mutableStateOf(true) }
   var lookSensitivity by remember { mutableFloatStateOf(1.0f) }
   var soundEnabled by remember { mutableStateOf(true) }
   var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -145,12 +153,31 @@ fun PocketCraftScreen(
   var displayX by remember { mutableFloatStateOf(world.playerX) }
   var displayY by remember { mutableFloatStateOf(world.playerY) }
   var displayZ by remember { mutableFloatStateOf(world.playerZ) }
+  var radarTick by remember { mutableIntStateOf(0) }
 
   fun playFeedbackSound() {
     if (!soundEnabled) return
+    soundEngine.playPop()
     try {
       view.playSoundEffect(SoundEffectConstants.CLICK)
     } catch (_: Exception) {
+    }
+  }
+
+  // Auto-load saved world once on startup
+  LaunchedEffect(Unit) {
+    val saved = withContext(Dispatchers.IO) { CraftWorldStorage.load(context) }
+    if (saved != null) {
+      world.applySaveData(saved)
+      telemetry = world.telemetry()
+      snackbarHostState.showSnackbar(context.getString(R.string.craft_world_loaded))
+    }
+  }
+
+  DisposableEffect(soundEngine) {
+    onDispose {
+      CraftWorldStorage.save(context, world)
+      soundEngine.release()
     }
   }
 
@@ -182,10 +209,12 @@ fun PocketCraftScreen(
     }
   }
 
-  LaunchedEffect(screenMode, showPause, showSettings, viewRadius, lookSensitivity) {
+  LaunchedEffect(screenMode, showPause, showSettings, viewRadius, lookSensitivity, timeMode, soundEnabled) {
     world.isTitleCamera = (screenMode == CraftScreenMode.TITLE || showPause || showSettings)
     world.viewRadius = viewRadius
     world.lookSensitivity = lookSensitivity
+    world.timeMode = timeMode
+    soundEngine.enabled = soundEnabled
   }
 
   LaunchedEffect(perfProfile, viewSize) {
@@ -216,7 +245,10 @@ fun PocketCraftScreen(
       if (rz != displayZ) displayZ = rz
       val nf = world.yawCardinalLabel()
       if (nf != facingLabel) facingLabel = nf
-      delay(220)
+      if (showMiniMap && screenMode == CraftScreenMode.PLAYING && !showPause && !showSettings) {
+        radarTick++
+      }
+      delay(240)
     }
   }
 
@@ -299,20 +331,41 @@ fun PocketCraftScreen(
             .testTag("craft_look_pad"),
         )
 
-        // Crisp centered crosshair (+)
-        Box(modifier = Modifier.align(Alignment.Center)) {
-          Box(
-            modifier = Modifier
-              .align(Alignment.Center)
-              .size(width = 2.dp, height = 16.dp)
-              .background(Color.White.copy(alpha = 0.90f)),
-          )
-          Box(
-            modifier = Modifier
-              .align(Alignment.Center)
-              .size(width = 16.dp, height = 2.dp)
-              .background(Color.White.copy(alpha = 0.90f)),
-          )
+        // Crisp centered crosshair (+) + subtle target block label
+        Column(
+          modifier = Modifier.align(Alignment.Center),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Box(modifier = Modifier.size(18.dp)) {
+            Box(
+              modifier = Modifier
+                .align(Alignment.Center)
+                .size(width = 2.dp, height = 16.dp)
+                .background(Color.White.copy(alpha = 0.90f)),
+            )
+            Box(
+              modifier = Modifier
+                .align(Alignment.Center)
+                .size(width = 16.dp, height = 2.dp)
+                .background(Color.White.copy(alpha = 0.90f)),
+            )
+          }
+          val tgtName = telemetry.targetBlockName
+          if (tgtName != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = BedrockHudBg.copy(alpha = 0.72f),
+              border = BorderStroke(1.dp, BedrockHudBorder),
+            ) {
+              Text(
+                text = tgtName,
+                style = MaterialTheme.typography.labelSmall,
+                color = WheatGold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+          }
         }
 
         // Minimal Bedrock-style top HUD: tiny coordinate pill left, 3 compact icon buttons right
@@ -325,27 +378,50 @@ fun PocketCraftScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.Top,
         ) {
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = BedrockHudBg,
-            border = BorderStroke(1.dp, BedrockHudBorder),
-            modifier = Modifier.testTag("craft_coords_hud"),
-          ) {
-            Column(
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = BedrockHudBg,
+              border = BorderStroke(1.dp, BedrockHudBorder),
+              modifier = Modifier.testTag("craft_coords_hud"),
             ) {
-              Text(
-                text = stringResource(R.string.craft_hud_coords, displayX, displayY, displayZ),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-              )
-              Text(
-                text = stringResource(R.string.craft_hud_sub, facingLabel, telemetry.loadedChunks),
-                style = MaterialTheme.typography.labelSmall,
-                color = SageMuted,
-                maxLines = 1,
+              Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.craft_hud_coords, displayX, displayY, displayZ),
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = Color.White,
+                  maxLines = 1,
+                )
+                Text(
+                  text = stringResource(
+                    R.string.craft_hud_v2,
+                    telemetry.biomeName,
+                    telemetry.timeLabel,
+                    facingLabel,
+                  ),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = WheatGold,
+                  maxLines = 1,
+                )
+                Text(
+                  text = stringResource(R.string.craft_animals_badge, telemetry.animalCount),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = SageMuted,
+                  maxLines = 1,
+                )
+              }
+            }
+
+            if (showMiniMap) {
+              CraftMiniMap(
+                world = world,
+                playerX = displayX,
+                playerZ = displayZ,
+                yawRad = world.yaw,
+                tick = radarTick,
               )
             }
           }
@@ -358,6 +434,7 @@ fun PocketCraftScreen(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 playFeedbackSound()
+                CraftWorldStorage.delete(context)
                 world.resetWorld(world.seed + 1)
                 telemetry = world.telemetry()
                 scope.launch {
@@ -413,17 +490,37 @@ fun PocketCraftScreen(
           verticalArrangement = Arrangement.spacedBy(10.dp),
           horizontalAlignment = Alignment.End,
         ) {
-          if (telemetry.flyMode) {
-            HoldableVerticalButton(
-              label = stringResource(R.string.craft_btn_down),
-              icon = Icons.Rounded.ArrowDownward,
-              containerColor = BedrockHudBg,
-              contentColor = VisorSky,
-              testTag = "craft_fly_down_button",
-              onPressedChange = { pressed ->
-                world.flyVerticalInput = if (pressed) -1f else 0f
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CraftActionButton(
+              label = stringResource(R.string.craft_btn_sprint),
+              icon = Icons.Rounded.DirectionsRun,
+              containerColor = if (telemetry.sprintMode) MeadowGreen else BedrockHudBg,
+              contentColor = if (telemetry.sprintMode) InkDark else ParchmentText,
+              testTag = "craft_sprint_button",
+              onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                playFeedbackSound()
+                val sprinting = world.toggleSprint()
+                telemetry = world.telemetry()
+                scope.launch {
+                  snackbarHostState.showSnackbar(
+                    context.getString(if (sprinting) R.string.craft_sprint_on else R.string.craft_sprint_off),
+                  )
+                }
               },
             )
+            if (telemetry.flyMode) {
+              HoldableVerticalButton(
+                label = stringResource(R.string.craft_btn_down),
+                icon = Icons.Rounded.ArrowDownward,
+                containerColor = BedrockHudBg,
+                contentColor = VisorSky,
+                testTag = "craft_fly_down_button",
+                onPressedChange = { pressed ->
+                  world.flyVerticalInput = if (pressed) -1f else 0f
+                },
+              )
+            }
           }
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CraftActionButton(
@@ -433,14 +530,22 @@ fun PocketCraftScreen(
               contentColor = ParchmentText,
               testTag = "craft_break_button",
               onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val res = world.breakTargeted()
                 if (res == -1) {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                   scope.launch {
                     snackbarHostState.showSnackbar(context.getString(R.string.craft_bedrock_msg))
                   }
+                } else if (res == 2) {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  soundEngine.playBoom()
+                  telemetry = world.telemetry()
+                  scope.launch {
+                    snackbarHostState.showSnackbar(context.getString(R.string.craft_tnt_boom))
+                  }
                 } else if (res == 1) {
-                  playFeedbackSound()
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  soundEngine.playBreak()
                   telemetry = world.telemetry()
                 }
               },
@@ -454,7 +559,7 @@ fun PocketCraftScreen(
               onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 if (world.placeTargeted()) {
-                  playFeedbackSound()
+                  soundEngine.playPlace()
                   telemetry = world.telemetry()
                 }
               },
@@ -502,6 +607,7 @@ fun PocketCraftScreen(
                 testTag = "craft_jump_button",
                 onClick = {
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  soundEngine.playJump()
                   world.jump()
                 },
               )
@@ -600,6 +706,10 @@ fun PocketCraftScreen(
             playFeedbackSound()
             showSettings = true
           },
+          onOpenHub = {
+            playFeedbackSound()
+            onOpenHub()
+          },
         )
       }
 
@@ -610,19 +720,32 @@ fun PocketCraftScreen(
             playFeedbackSound()
             showPause = false
           },
+          onSaveWorld = {
+            playFeedbackSound()
+            scope.launch {
+              val ok = withContext(Dispatchers.IO) { CraftWorldStorage.save(context, world) }
+              if (ok) {
+                snackbarHostState.showSnackbar(context.getString(R.string.craft_world_saved))
+              }
+            }
+          },
           onOpenSettings = {
             playFeedbackSound()
             showSettings = true
           },
           onMainMenu = {
             playFeedbackSound()
+            scope.launch(Dispatchers.IO) { CraftWorldStorage.save(context, world) }
             showPause = false
             world.joyX = 0f
             world.joyY = 0f
             world.flyVerticalInput = 0f
             screenMode = CraftScreenMode.TITLE
           },
-          onExitApp = onExitApp,
+          onExitApp = {
+            scope.launch(Dispatchers.IO) { CraftWorldStorage.save(context, world) }
+            onExitApp()
+          },
         )
       }
 
@@ -639,11 +762,22 @@ fun PocketCraftScreen(
             playFeedbackSound()
             viewRadius = it
           },
+          timeMode = timeMode,
+          onSelectTimeMode = {
+            playFeedbackSound()
+            timeMode = it
+          },
+          showMiniMap = showMiniMap,
+          onMiniMapToggle = {
+            playFeedbackSound()
+            showMiniMap = it
+          },
           lookSensitivity = lookSensitivity,
           onSensitivityChange = { lookSensitivity = it },
           soundEnabled = soundEnabled,
           onSoundToggle = {
             soundEnabled = it
+            soundEngine.enabled = it
             if (it) playFeedbackSound()
           },
           onExportHtml = {

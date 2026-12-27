@@ -186,14 +186,7 @@ fun TopTelemetryHud(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    ModeSwitcherPill(
-      isPocketCraftSelected = false,
-      onSelectTarla = {},
-      onSelectPocketCraft = onSwitchToPocketCraft,
-      onOpenHub = onOpenHub,
-    )
-
-    // Compact title & action bar
+    // Clean precision-agritech single-row brand bar
     Surface(
       shape = RoundedCornerShape(22.dp),
       color = ForestPanel,
@@ -204,9 +197,20 @@ fun TopTelemetryHud(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+          .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        IconButton(
+          onClick = onOpenHub,
+          modifier = Modifier.testTag("mode_hub_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Apps,
+            contentDescription = stringResource(R.string.btn_hub_back),
+            tint = ParchmentText,
+            modifier = Modifier.size(22.dp),
+          )
+        }
         Box(
           modifier = Modifier
             .size(10.dp)
@@ -225,11 +229,7 @@ fun TopTelemetryHud(
             overflow = TextOverflow.Ellipsis,
           )
           Text(
-            text = if (state.engine == "threejs") {
-              stringResource(R.string.hud_mode_threejs)
-            } else {
-              stringResource(R.string.hud_mode_webgl)
-            },
+            text = stringResource(R.string.tarla_subtitle),
             style = MaterialTheme.typography.labelSmall,
             color = VisorSky,
             maxLines = 1,

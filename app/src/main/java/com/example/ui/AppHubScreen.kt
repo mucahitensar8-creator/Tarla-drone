@@ -124,27 +124,29 @@ fun AppHubScreen(
           }
         }
 
-        // Compact 2x2 grid of the 4 built-in apps so PhoneAppsSection is immediately visible below
+        // Compact 2x2 grid of the 4 flagship built-in apps so PhoneAppsSection stays visible on screen 1
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           CompactAppCard(
+            title = stringResource(R.string.mode_video_player),
+            subtitle = stringResource(R.string.hub_sub_vido),
+            accentColor = CinemaRed,
+            icon = Icons.Rounded.SmartDisplay,
+            bannerResId = R.drawable.hub_banner_video_player_1798303901931,
+            testTag = "hub_open_video_player",
+            onClick = onOpenVideoPlayer,
+            modifier = Modifier.weight(1f),
+          )
+          CompactAppCard(
             title = stringResource(R.string.mode_pocket_craft),
+            subtitle = stringResource(R.string.hub_sub_craft),
             accentColor = WheatGold,
             icon = Icons.Rounded.ViewInAr,
             bannerResId = R.drawable.hub_banner_pocket_craft_1798302425813,
             testTag = "hub_open_pocket_craft",
             onClick = onOpenPocketCraft,
-            modifier = Modifier.weight(1f),
-          )
-          CompactAppCard(
-            title = stringResource(R.string.app_name),
-            accentColor = MeadowGreenBright,
-            icon = Icons.Rounded.Agriculture,
-            bannerResId = R.drawable.hub_banner_tarla_drone_1798302426536,
-            testTag = "hub_open_tarla_drone",
-            onClick = onOpenTarlaDrone,
             modifier = Modifier.weight(1f),
           )
         }
@@ -155,6 +157,7 @@ fun AppHubScreen(
         ) {
           CompactAppCard(
             title = stringResource(R.string.mode_toolbox),
+            subtitle = stringResource(R.string.hub_sub_toolbox),
             accentColor = VisorSky,
             icon = Icons.Rounded.Cloud,
             bannerResId = R.drawable.hub_banner_toolbox_1798303123203,
@@ -163,12 +166,13 @@ fun AppHubScreen(
             modifier = Modifier.weight(1f),
           )
           CompactAppCard(
-            title = stringResource(R.string.mode_video_player),
-            accentColor = CinemaRed,
-            icon = Icons.Rounded.SmartDisplay,
-            bannerResId = R.drawable.hub_banner_video_player_1798303901931,
-            testTag = "hub_open_video_player",
-            onClick = onOpenVideoPlayer,
+            title = stringResource(R.string.app_name),
+            subtitle = stringResource(R.string.hub_sub_tarla),
+            accentColor = MeadowGreenBright,
+            icon = Icons.Rounded.Agriculture,
+            bannerResId = R.drawable.hub_banner_tarla_drone_1798302426536,
+            testTag = "hub_open_tarla_drone",
+            onClick = onOpenTarlaDrone,
             modifier = Modifier.weight(1f),
           )
         }
@@ -184,6 +188,7 @@ fun AppHubScreen(
 @Composable
 private fun CompactAppCard(
   title: String,
+  subtitle: String,
   accentColor: Color,
   icon: ImageVector,
   bannerResId: Int,
@@ -197,7 +202,7 @@ private fun CompactAppCard(
     onClick = onClick,
     shape = RoundedCornerShape(18.dp),
     color = ForestSurface,
-    border = BorderStroke(1.dp, ForestPanelBorder),
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
     tonalElevation = 4.dp,
     modifier = modifier.testTag(testTag),
   ) {
@@ -221,7 +226,7 @@ private fun CompactAppCard(
             .fillMaxSize()
             .background(
               Brush.verticalGradient(
-                colors = listOf(Color.Transparent, ForestDeep.copy(alpha = 0.65f)),
+                colors = listOf(Color.Transparent, ForestDeep.copy(alpha = 0.72f)),
               ),
             ),
         )
@@ -230,15 +235,15 @@ private fun CompactAppCard(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 10.dp, vertical = 10.dp),
+          .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Surface(
           shape = RoundedCornerShape(10.dp),
-          color = accentColor.copy(alpha = 0.2f),
-          border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
-          modifier = Modifier.size(32.dp),
+          color = accentColor.copy(alpha = 0.22f),
+          border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+          modifier = Modifier.size(34.dp),
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -249,14 +254,22 @@ private fun CompactAppCard(
             )
           }
         }
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleSmall,
-          color = ParchmentText,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = ParchmentText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = SageMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
   }

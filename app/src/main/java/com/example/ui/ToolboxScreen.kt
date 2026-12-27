@@ -95,17 +95,24 @@ fun ToolboxScreen(
     loadWeather(WeatherRepository.DEFAULT_CITY)
   }
 
+  val bgColors = when ((weatherState as? WeatherUiState.Success)?.report?.weatherCode) {
+    0, 1 -> listOf(com.example.ui.theme.SkySunnyTop, com.example.ui.theme.SkySunnyBot)
+    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99 ->
+      listOf(com.example.ui.theme.SkyRainTop, com.example.ui.theme.SkyRainBot)
+    71, 73, 75, 77, 85, 86 -> listOf(com.example.ui.theme.SkySnowTop, com.example.ui.theme.SkySnowBot)
+    2, 3, 45, 48 -> listOf(com.example.ui.theme.SkyCloudTop, com.example.ui.theme.SkyCloudBot)
+    else -> listOf(OceanDeep, ForestDeep)
+  }
+
   Scaffold(
-    containerColor = ForestDeep,
+    containerColor = bgColors.last(),
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
   ) { _ ->
     Box(
       modifier = Modifier
         .fillMaxSize()
         .background(
-          Brush.verticalGradient(
-            colors = listOf(OceanDeep, ForestDeep),
-          ),
+          Brush.verticalGradient(colors = bgColors),
         ),
     ) {
       Column(
@@ -154,11 +161,7 @@ fun ToolboxScreen(
                   color = ParchmentText,
                 )
                 Text(
-                  text = if (activeTab == 0) {
-                    stringResource(R.string.tab_weather)
-                  } else {
-                    stringResource(R.string.tab_tools)
-                  },
+                  text = stringResource(R.string.toolbox_subtitle),
                   style = MaterialTheme.typography.labelSmall,
                   color = VisorSky,
                 )

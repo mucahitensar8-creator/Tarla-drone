@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.craft.TimeMode
 import com.example.ui.PerfProfile
 import com.example.ui.theme.BedrockDanger
 import com.example.ui.theme.BedrockHudBorder
@@ -75,6 +76,7 @@ import com.example.ui.theme.WheatGold
 fun PocketCraftTitleOverlay(
   onPlay: () -> Unit,
   onOpenSettings: () -> Unit,
+  onOpenHub: () -> Unit = {},
 ) {
   Box(
     modifier = Modifier
@@ -119,7 +121,7 @@ fun PocketCraftTitleOverlay(
       Spacer(modifier = Modifier.height(6.dp))
 
       Text(
-        text = stringResource(R.string.craft_subtitle),
+        text = stringResource(R.string.craft_subtitle_v2),
         style = MaterialTheme.typography.titleMedium.copy(
           fontWeight = FontWeight.Bold,
           shadow = Shadow(
@@ -154,7 +156,18 @@ fun PocketCraftTitleOverlay(
         onClick = onOpenSettings,
       )
 
-      Spacer(modifier = Modifier.weight(0.65f))
+      Spacer(modifier = Modifier.height(10.dp))
+
+      BedrockBevelButton(
+        label = stringResource(R.string.craft_settings_hub),
+        icon = Icons.Outlined.Apps,
+        fillColor = Color(0xFF285576),
+        bottomLipColor = Color(0xFF1A374D),
+        testTag = "craft_title_hub_button",
+        onClick = onOpenHub,
+      )
+
+      Spacer(modifier = Modifier.weight(0.55f))
     }
   }
 }
@@ -162,6 +175,7 @@ fun PocketCraftTitleOverlay(
 @Composable
 fun PocketCraftPauseOverlay(
   onResume: () -> Unit,
+  onSaveWorld: () -> Unit,
   onOpenSettings: () -> Unit,
   onMainMenu: () -> Unit,
   onExitApp: () -> Unit,
@@ -206,6 +220,15 @@ fun PocketCraftPauseOverlay(
         )
 
         BedrockBevelButton(
+          label = stringResource(R.string.craft_btn_save),
+          icon = Icons.Outlined.Download,
+          fillColor = Color(0xFF2F6F9F),
+          bottomLipColor = Color(0xFF1D4666),
+          testTag = "craft_pause_save_button",
+          onClick = onSaveWorld,
+        )
+
+        BedrockBevelButton(
           label = stringResource(R.string.craft_btn_settings),
           icon = Icons.Rounded.Settings,
           fillColor = BedrockStone,
@@ -242,6 +265,10 @@ fun PocketCraftSettingsOverlay(
   onSelectPerf: (PerfProfile) -> Unit,
   viewRadius: Int,
   onSelectViewRadius: (Int) -> Unit,
+  timeMode: TimeMode,
+  onSelectTimeMode: (TimeMode) -> Unit,
+  showMiniMap: Boolean,
+  onMiniMapToggle: (Boolean) -> Unit,
   lookSensitivity: Float,
   onSensitivityChange: (Float) -> Unit,
   soundEnabled: Boolean,
@@ -328,6 +355,60 @@ fun PocketCraftSettingsOverlay(
             modifier = Modifier.weight(1f),
             onClick = { onSelectViewRadius(2) },
           )
+        }
+
+        // Day/Night Time selector
+        Text(
+          text = stringResource(R.string.craft_settings_time),
+          style = MaterialTheme.typography.labelLarge,
+          color = WheatGold,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          TimeMode.entries.forEach { mode ->
+            SettingsChip(
+              label = mode.label,
+              selected = mode == timeMode,
+              testTag = "settings_time_${mode.name.lowercase()}",
+              modifier = Modifier.weight(1f),
+              onClick = { onSelectTimeMode(mode) },
+            )
+          }
+        }
+
+        // Mini-map toggle
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = BedrockStone.copy(alpha = 0.65f),
+          border = BorderStroke(1.dp, BedrockHudBorder),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = stringResource(R.string.craft_settings_minimap),
+              style = MaterialTheme.typography.labelLarge,
+              color = ParchmentText,
+            )
+            Switch(
+              checked = showMiniMap,
+              onCheckedChange = onMiniMapToggle,
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = BedrockPlayGreen,
+                uncheckedThumbColor = SageMuted,
+                uncheckedTrackColor = BedrockStoneDark,
+              ),
+              modifier = Modifier.testTag("settings_minimap_switch"),
+            )
+          }
         }
 
         // Touch look sensitivity slider

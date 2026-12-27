@@ -34,12 +34,25 @@ val BedrockPlayGreen = Color(0xFF429134)
 val BedrockPlayGreenDark = Color(0xFF275B1E)
 val BedrockDanger = Color(0xFFC84D3C)
 
-// Cinema Video Player Tokens
-val CinemaBg = Color(0xFF141114)
-val CinemaSurface = Color(0xFF1F1A1E)
-val CinemaSurfaceAlt = Color(0xFF2A2328)
-val CinemaRed = Color(0xFFFF5247)
-val CinemaBorder = Color(0x2EFFFFFF)
+// VidoPlay OLED Streaming Tokens
+val CinemaBg = Color(0xFF0F0F0F)
+val CinemaSurface = Color(0xFF181818)
+val CinemaSurfaceAlt = Color(0xFF272727)
+val CinemaRed = Color(0xFFFF1F4B)
+val CinemaRedDark = Color(0xFFC4002E)
+val CinemaBorder = Color(0x1FFFFFFF)
+val CinemaTextMuted = Color(0xFFAAAAAA)
+
+// Atmospheric Weather Gradients
+val SkySunnyTop = Color(0xFF1E5799)
+val SkySunnyBot = Color(0xFF2B3A67)
+val SkyRainTop = Color(0xFF1A2A3A)
+val SkyRainBot = Color(0xFF0F1923)
+val SkyCloudTop = Color(0xFF263849)
+val SkyCloudBot = Color(0xFF141E28)
+val SkySnowTop = Color(0xFF2C4A6E)
+val SkySnowBot = Color(0xFF162436)
+val StormAccent = Color(0xFFF5A623)
 
 // Phone App Shortcut Tile Tokens
 val TileMessenger = Color(0xFF0084FF)

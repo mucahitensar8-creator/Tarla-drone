@@ -77,8 +77,8 @@ jobs:
         run: |
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
           COMMIT="$(git rev-parse --short HEAD)"
-          TITLE="Tarla Drone APK v1.2"
-          NOTES="Guncel surum v1.2 (${STAMP}, ${COMMIT}) — Geri (<) tusu artik tum uygulamalarda once Uygulamalar merkezini acar; 2x2 ana uygulamalar + 20 telefon uygulamasi kisayolu."
+          TITLE="Tarla Drone APK v3.1"
+          NOTES="HIZ & PERFORMANS v3.1 (${STAMP}, ${COMMIT}) — VidoPlay artik Seyir! Blok Dunya kasma sorunu kokten cozuldu (isik taramasi 500x hizlandi, gizli blok yuzeyleri atlandi, mini-harita onbellekli bitmap'e gecti); Seyir daha hafif ve hizli aciliyor (5 hizli kanal + mqdefault kapaklar + daha az bellek)."
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest Tarla-Drone.apk --clobber
             gh release edit latest --title "$TITLE" --notes "$NOTES" --latest

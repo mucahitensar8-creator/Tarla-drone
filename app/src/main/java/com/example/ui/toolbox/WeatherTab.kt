@@ -80,6 +80,10 @@ private val QuickCities = listOf(
   WeatherCity("Ankara", "Türkiye", 39.9334, 32.8597),
   WeatherCity("İzmir", "Türkiye", 38.4237, 27.1428),
   WeatherCity("Bursa", "Türkiye", 40.1885, 29.0610),
+  WeatherCity("Antalya", "Türkiye", 36.8969, 30.7133),
+  WeatherCity("Trabzon", "Türkiye", 41.0027, 39.7168),
+  WeatherCity("Konya", "Türkiye", 37.8746, 32.4932),
+  WeatherCity("Adana", "Türkiye", 37.0000, 35.3213),
 )
 
 private fun weatherIconFor(code: Int): ImageVector = when (code) {
@@ -363,6 +367,12 @@ fun WeatherTab(
                 value = "${report.windKmh} km/s",
                 modifier = Modifier.weight(1f),
               )
+              WeatherMetricPill(
+                icon = Icons.Outlined.Grain,
+                label = stringResource(R.string.weather_precip),
+                value = "${report.precipMm} mm",
+                modifier = Modifier.weight(1f),
+              )
             }
           }
         }
@@ -419,21 +429,28 @@ fun WeatherTab(
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+              .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            val globalMin = report.daily.minOfOrNull { it.minC } ?: 0
+            val globalMax = report.daily.maxOfOrNull { it.maxC } ?: 30
+            val span = (globalMax - globalMin).coerceAtLeast(1).toFloat()
             report.daily.forEach { d ->
+              val startFrac = ((d.minC - globalMin) / span).coerceIn(0f, 1f)
+              val endFrac = ((d.maxC - globalMin) / span).coerceIn(startFrac + 0.08f, 1f)
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(vertical = 6.dp),
+                  .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Text(
                   text = d.dayLabel,
                   style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = if (d.dayLabel == "Bugün") FontWeight.Bold else FontWeight.Normal,
                   color = ParchmentText,
-                  modifier = Modifier.width(68.dp),
+                  modifier = Modifier.width(56.dp),
                 )
                 Icon(
                   imageVector = weatherIconFor(d.weatherCode),
@@ -441,24 +458,42 @@ fun WeatherTab(
                   tint = weatherTintFor(d.weatherCode),
                   modifier = Modifier.size(22.dp),
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                  text = WeatherRepository.codeToLabelTr(d.weatherCode),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = SageMuted,
-                  modifier = Modifier.weight(1f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                  text = "${d.minC}° / ",
+                  text = "${d.minC}°",
                   style = MaterialTheme.typography.labelSmall,
                   color = SageMuted,
+                  modifier = Modifier.width(28.dp),
                 )
+                // Visual gradient temperature bar
+                Box(
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(8.dp)
+                    .background(ForestDeep.copy(alpha = 0.7f), RoundedCornerShape(4.dp)),
+                ) {
+                  Row(modifier = Modifier.fillMaxWidth()) {
+                    if (startFrac > 0.01f) {
+                      Spacer(modifier = Modifier.weight(startFrac))
+                    }
+                    Box(
+                      modifier = Modifier
+                        .weight((endFrac - startFrac).coerceAtLeast(0.08f))
+                        .height(8.dp)
+                        .background(
+                          Brush.horizontalGradient(listOf(VisorSky, WheatGold)),
+                          RoundedCornerShape(4.dp),
+                        ),
+                    )
+                    if (1f - endFrac > 0.01f) {
+                      Spacer(modifier = Modifier.weight((1f - endFrac).coerceAtLeast(0.01f)))
+                    }
+                  }
+                }
                 Text(
                   text = "${d.maxC}°",
                   style = MaterialTheme.typography.labelLarge,
                   color = WheatGold,
+                  modifier = Modifier.width(32.dp),
                 )
               }
             }

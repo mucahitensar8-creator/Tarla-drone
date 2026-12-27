@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.tarladrone.kvwqnz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "1.2"
+    versionCode = 6
+    versionName = "3.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
